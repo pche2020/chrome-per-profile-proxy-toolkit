@@ -1,0 +1,23 @@
+mixed-port: 7890
+proxies:
+  - name: "🇯🇵 日本 | 家宽 | IIJ B | x2"
+    type: vless
+    server: example.invalid
+    port: 8080
+    uuid: 00000000-0000-0000-0000-000000000000
+    udp: true
+    tls: true
+    reality-opts:
+      public-key: demo-public-key
+      short-id: abcd
+  - name: "🇺🇸 美国｜家宽｜Cogent｜x2"
+    type: ss
+    server: us.example.invalid
+    port: 443
+    cipher: aes-128-gcm
+    password: demo-password
+proxy-groups:
+  - name: GLOBAL
+    type: select
+    proxies:
+      - "🇯🇵 日本 | 家宽 | IIJ B | x2"

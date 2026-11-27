@@ -1,0 +1,13 @@
+proxies:
+  - name: "local-block-node"
+    type: ss
+    server: local.example.invalid
+    port: 8388
+    cipher: aes-128-gcm
+    password: demo-local
+proxy-providers:
+  extra:
+    type: file
+    path: ./provider-cache.yaml
+    # url must be ignored even if present
+    url: https://example.invalid/secret-token-should-not-be-read

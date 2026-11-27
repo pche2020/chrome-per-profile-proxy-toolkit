@@ -1,0 +1,23 @@
+# Copy this file, fill it in, then run:
+#   ./internal/install-account.sh --params ./examples/my-account.params
+# or drop the file onto Install-New-Account.command.
+# Do not share a filled-in params file. A node name is not a secret, but keep it private anyway.
+
+# The Gmail address signed in to this Chrome profile (click the avatar in the upper-right corner of that window).
+CHROME_GMAIL=someone@gmail.com
+
+# Legacy field: if you still set CHROME_PROFILE_NAME, a value containing @ is treated as an email;
+# otherwise it is treated as a profile directory name.
+# CHROME_PROFILE_NAME=someone@gmail.com
+
+# Use a profile directory name only when the profile is not signed in to Google and cannot be matched by email:
+# CHROME_PROFILE_DIR=Profile 5
+
+# The exact node name in Clash Verge (must match character for character, including emoji, spaces, and pipes).
+NODE_NAME=🇯🇵 Japan | Residential | Example | x2
+
+# The subscription name as shown on the Clash Verge profiles page.
+SUBSCRIPTION_NAME=My Subscription
+
+# Optional. Leave blank to auto-assign a free port in 17842-17999 (reserved ports such as 17841 are skipped).
+# PORT=17842

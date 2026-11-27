@@ -1,0 +1,2 @@
+proxies:
+  - { name: 'provider-jp-01', type: vless, server: pv.example.invalid, port: 8443, uuid: 00000000-0000-0000-0000-0000000000aa, reality-opts: { public-key: provider-demo-key, short-id: zzzz } }

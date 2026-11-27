@@ -1,0 +1,1 @@
+proxies: [{ name: 'inline-one', type: http, server: a.example.invalid, port: 80 }, { name: "inline-two", type: http, server: b.example.invalid, port: 81 }]
