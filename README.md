@@ -13,6 +13,26 @@ The current release is **v1.0.0** for macOS.
 
 Unzip the archive, then double-click `Install-New-Account.command`. You need Clash Verge Rev already running, and a Chrome profile already signed in to the target Gmail account.
 
+## Set up with an AI agent
+
+If an AI agent (Cursor, Codex, Claude Code, or similar) will install this for you, point it at [AGENT_SETUP.md](AGENT_SETUP.md) and give it these three values first:
+
+1. The Gmail address signed in to that Chrome profile
+2. The exact Clash Verge subscription name
+3. The exact node name (not an IP)
+
+The agent can then run this from the toolkit root:
+
+```bash
+./internal/install-account.sh \
+  --email 'name@gmail.com' \
+  --node 'Exact Node Name' \
+  --subscription 'Subscription Name' \
+  --noninteractive
+```
+
+After the files are written, click the current subscription on the Clash Verge profiles page so the dedicated port comes up. The full agent brief, including verification and hard rules, is in [AGENT_SETUP.md](AGENT_SETUP.md).
+
 Daily use is four files in this folder:
 
 1. `Install-New-Account.command` — set up a new account. Enter the Gmail address signed in to that Chrome profile, confirm “email → profile name → directory,” then choose the node and subscription.
