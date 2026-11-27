@@ -48,6 +48,11 @@ If the dedicated port is listening but the upstream node is unreachable (for exa
 
 Step-by-step instructions are in [GUIDE.md](GUIDE.md). How it works, and what you need to provide, are in [HOW-IT-WORKS.md](HOW-IT-WORKS.md). If an AI agent will do the setup for you, point it at [AGENT_SETUP.md](AGENT_SETUP.md). Changes are recorded in [CHANGELOG.md](CHANGELOG.md).
 
+## Contributing
+
+Pull requests are welcome. Please keep the change focused. Do not commit `accounts/`, `backups/`, snapshots, `block.js`, live `Script.js`, or subscription URLs, and do not lower sandboxing or change the system proxy. Open an issue first if you want to propose a larger change.
+
+
 This project is released under the MIT License. See [`LICENSE`](LICENSE).
 
 Do not commit, upload, or paste `accounts/*/internal/block.js`, live `Script.js`, subscription URLs, or anything under `backups/` or `internal/node-snapshots/`. Those files can contain credentials or subscription tokens.
