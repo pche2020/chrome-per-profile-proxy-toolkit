@@ -2,6 +2,10 @@
 
 Dates are in Asia/Shanghai (UTC+8). This log covers verified changes only. It does not record personal accounts, email addresses, exit IPs, or private config paths.
 
+## 1.0.0 — 2026-11-27
+
+- First public GitHub release, with a downloadable macOS zip on the [Releases](https://github.com/pche2020/chrome-per-profile-proxy-toolkit/releases) page.
+
 ## 2026-11-27
 
 - Fixed a refresh-nodes failure: the wrapper redirected stderr to `internal/node-snapshots/last-refresh.err` (the Chinese tree uses `内部/节点快照/`). If that directory did not exist, bash could not open the redirect, and the whole refresh was reported as failed even when the parser was fine. The wrapper now runs `mkdir -p` on the snapshot directory before redirecting.

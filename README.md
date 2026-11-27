@@ -4,6 +4,15 @@ Give one Chrome profile its own Clash Verge node and a dedicated local port. Oth
 
 **Platform:** macOS is the supported target. The one-click `.command` scripts, dialogs, and path discovery are written for a Mac that already has Clash Verge Rev and Google Chrome installed. There is no equivalent Windows one-click installer, and Windows has not been verified.
 
+## Download
+
+The current release is **v1.0.0** for macOS.
+
+- [Download the macOS package (zip)](https://github.com/pche2020/chrome-per-profile-proxy-toolkit/releases/latest/download/chrome-per-profile-proxy-toolkit-macos.zip)
+- [All releases](https://github.com/pche2020/chrome-per-profile-proxy-toolkit/releases)
+
+Unzip the archive, then double-click `Install-New-Account.command`. You need Clash Verge Rev already running, and a Chrome profile already signed in to the target Gmail account.
+
 Daily use is four files in this folder:
 
 1. `Install-New-Account.command` — set up a new account. Enter the Gmail address signed in to that Chrome profile, confirm “email → profile name → directory,” then choose the node and subscription.
