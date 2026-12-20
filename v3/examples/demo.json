@@ -1,0 +1,19 @@
+{
+  "profiles": [
+    {
+      "id": "alpha",
+      "defaultRoute": "us",
+      "routes": [
+        {"id": "us", "label": "US demo", "port": 18081},
+        {"id": "alternate", "label": "Alternate demo", "port": 18082}
+      ]
+    },
+    {
+      "id": "bravo",
+      "defaultRoute": "off",
+      "routes": [
+        {"id": "jp", "label": "JP demo", "port": 18083}
+      ]
+    }
+  ]
+}

@@ -1,12 +1,20 @@
 # Chrome Per-Profile Proxy Toolkit
 
+**[V3.0.0-rc.1 · Offline quick start / 中文快速指引](v3/README.md)**
+
+Build a separate Chrome extension for each profile using local HTTP proxy ports you already manage. Try two fictional profiles offline. V3 leaves Chrome and Clash untouched during the build. Loading an extension in Chrome is a separate, manual step.
+
+## Legacy v1 macOS workflow
+
+The instructions below apply to v1. Its installer edits the Clash Verge script and its extension can fall back to a direct connection. Use the [V3 instructions](v3/README.md) for the offline workflow.
+
 Give one Chrome profile its own Clash Verge node and a dedicated local port. Other Chrome profiles, the system proxy, and your other subscription settings are left alone.
 
 **Platform:** macOS is the supported target. The one-click `.command` scripts, dialogs, and path discovery are written for a Mac that already has Clash Verge Rev and Google Chrome installed. There is no equivalent Windows one-click installer, and Windows has not been verified.
 
 ## Download
 
-The current release is **v1.0.0** for macOS.
+The legacy macOS package is **v1.0.0**.
 
 - [Download the macOS package (zip)](https://github.com/pche2020/chrome-per-profile-proxy-toolkit/releases/latest/download/chrome-per-profile-proxy-toolkit-macos.zip)
 - [All releases](https://github.com/pche2020/chrome-per-profile-proxy-toolkit/releases)

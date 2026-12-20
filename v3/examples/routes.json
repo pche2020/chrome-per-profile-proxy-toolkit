@@ -1,0 +1,42 @@
+{
+  "purpose": "ai_only",
+  "pinned_exit": "E01",
+  "observed_exit": "E01",
+  "exit_healthy": true,
+  "fronts": [
+    {
+      "id": "N01",
+      "multiplier": 1,
+      "samples": [
+        {"exit": "E01", "ok": true, "ms": 170},
+        {"exit": "E01", "ok": true, "ms": 150}
+      ]
+    },
+    {
+      "id": "N02",
+      "multiplier": 1,
+      "samples": [
+        {"exit": "E01", "ok": true, "ms": 100},
+        {"exit": "E01", "ok": true, "ms": 140}
+      ]
+    },
+    {
+      "id": "N03",
+      "multiplier": 1.5,
+      "samples": [{"exit": "E01", "ok": true, "ms": 80}]
+    },
+    {
+      "id": "N04",
+      "multiplier": null,
+      "samples": [{"exit": "E01", "ok": true, "ms": 60}]
+    },
+    {
+      "id": "N05",
+      "multiplier": 1,
+      "samples": [
+        {"exit": "E01", "ok": true, "ms": 40},
+        {"exit": "E02", "ok": true, "ms": 38}
+      ]
+    }
+  ]
+}

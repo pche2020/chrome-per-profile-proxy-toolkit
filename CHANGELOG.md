@@ -2,6 +2,13 @@
 
 Dates are in Asia/Shanghai (UTC+8). This log covers verified changes only. It does not record personal accounts, email addresses, exit IPs, or private config paths.
 
+## 3.0.0-rc.1 — Release candidate
+
+- Added [V3](v3/README.md) alongside the legacy macOS workflow. The offline CLI checks anonymous profile data, builds a new directory per profile and rebuilds one profile from a matching snapshot. It leaves existing destinations and Clash configuration untouched.
+- Added a Manifest V3 extension for local HTTP listeners. It separates the current selection from the next startup choice, checks control of Chrome proxy and WebRTC settings and warns about conflicts. The selected proxy policy omits a direct fallback for external destinations.
+- Added an offline AI route review with a 1× floor, a pinned exit check and manual review above 1×. It makes no network changes.
+- Added synthetic examples, Python CLI tests, mocked Chrome API tests and ignore rules for local artifacts.
+
 ## 1.0.0 — 2026-11-27
 
 - First public GitHub release, with a downloadable macOS zip on the [Releases](https://github.com/pche2020/chrome-per-profile-proxy-toolkit/releases) page.

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Local Route Switch</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header><h1>Local routes</h1><span id="profile"></span></header>
+  <section aria-live="polite"><strong id="status">Checking Chrome settings…</strong>
+    <div id="notice"></div>
+  </section>
+  <div id="routes"></div>
+  <footer>
+    <p>Use now lasts until Chrome restarts. Startup changes the next launch only. OFF releases this extension’s settings.</p>
+    <p>Regular browsing only. A saved proxy does not verify your public IP.</p>
+    <button id="retry">Reapply selection</button>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>

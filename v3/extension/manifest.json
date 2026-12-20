@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Local Route Switch",
+  "description": "Switch this Chrome profile between local HTTP proxy listeners. No remote management.",
+  "version": "3.0.0",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "proxy", "privacy"],
+  "incognito": "not_allowed",
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Local Route Switch", "default_popup": "popup.html"}
+}
