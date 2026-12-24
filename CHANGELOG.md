@@ -1,23 +1,24 @@
 # Changelog
 
-Dates are in Asia/Shanghai (UTC+8). This log covers verified changes only. It does not record personal accounts, email addresses, exit IPs, or private config paths.
+All notable verified changes to this project are documented here. Dates use `Asia/Shanghai` (UTC+8). Zero personal accounts, exit IPs, or private configuration paths are recorded.
+
+## 2.0.0 — 2026-12-24
+
+### Major Features
+- **Manifest V3 Isolation Guard Extension (`v2.0.0`)**:
+  - **Fail-Closed Kill-Switch (Default ON)**: Uses `mandatory: true` PAC enforcement without `; DIRECT` fallback so a closed Clash client or unreachable local port blocks traffic instead of leaking the host's direct IP.
+  - **WebRTC Non-Proxied UDP Leak Shield (Default ON)**: Automatically enforces `chrome.privacy.network.webRTCIPHandlingPolicy = "disable_non_proxied_udp"` when profile isolation is active.
+  - **Startup Default Re-Lock**: Automatically resets the active endpoint back to the profile's pinned `★ Default` line on `chrome.runtime.onStartup`, preventing cross-session leaks after temporary line switches.
+  - **Interactive Dark-UI Popup Switcher**: Supports 1-click toggle between dedicated listener(s) and system routing, dynamic custom local port addition (`➕ Add Port`), and 1-click exit IP verification (`ipinfo.io`).
+- **One-Line Installer & Interactive Terminal Wizard (`install.sh` + `setup.sh`)**:
+  - Install or upgrade in one command via `curl -fsSL .../install.sh | bash` while preserving existing `accounts/` and `backups/`.
+  - Pick Chrome profiles, Clash Verge subscriptions, and outbound nodes by number with keyword filtering — no manual emoji string copy-pasting required.
+  - Automatic clipboard copy of the unpacked extension path plus one-step launch of `chrome://extensions` inside the target Chrome profile.
+- **Root `AGENTS.md` Specification**:
+  - Standardized 3-phase runbook (`Discovery → Surgical Binding → Verification`) auto-discovered by Claude Code, Codex, Cursor, Antigravity, and OpenClaw.
+- **Generalized Dedicated Port Pool (`17801–17999`) & Bilingual Engineering Docs**:
+  - Clean universal port allocation (`17801–17999`), full Chinese (`README.md`) and English (`README.en.md`) technical documentation, and expanded offline unit tests in `./internal/self-check.sh`.
 
 ## 1.0.0 — 2026-11-27
 
-- First public GitHub release, with a downloadable macOS zip on the [Releases](https://github.com/pche2020/chrome-per-profile-proxy-toolkit/releases) page.
-
-## 2026-11-27
-
-- Fixed a refresh-nodes failure: the wrapper redirected stderr to `internal/node-snapshots/last-refresh.err` (the Chinese tree uses `内部/节点快照/`). If that directory did not exist, bash could not open the redirect, and the whole refresh was reported as failed even when the parser was fine. The wrapper now runs `mkdir -p` on the snapshot directory before redirecting.
-- Added a double-click `Verify-Setup` entry (Chinese tree: `验证配置`). Success now includes whether the matching unpacked extension is loaded and enabled in that Chrome profile. The check reads only Preferences / Secure Preferences.
-- Added a `Refresh-Nodes` entry (Chinese tree: `刷新节点`). It re-reads every current subscription, shows only the incremental delta, and updates a configured account when the selected node was renamed. Matching uses a stable fingerprint (type + server + port, plus a secret-free object hash when needed). Wording changes on info items (traffic, expiry, and similar) are not treated as a rename. If the fingerprint is no longer in any subscription, the user is told to choose again. The toolkit does not switch to a different server and does not change the dedicated listen port.
-
-## 2026-11-26
-
-- Per-account “Disable-Restore-Defaults” (Chinese tree: `关闭-恢复默认`). Restore is now a numbered 1–4 path in the guide, and the root folder is organized around one-click install and one-click restore.
-- Emergency whole-file rollback is separate from everyday disable/restore, and it requires typing `YES` before any file is changed.
-- The old disable script was changed so it deletes only this account’s marker block. It no longer replaces `Script.js` as a whole.
-- One-click install confirms the account by the Gmail address signed in to that Chrome profile, then shows “email → profile name → directory” before continuing.
-- Subscription parsing is general: block, flow, mixed, nested, and quoted Clash YAML, plus local proxy-providers caches. An empty node list is an error; the user is not asked to guess a name or enter an IP.
-- Dedicated-port validation covers 17842–17999, skips ports already in use (including Clash main ports), explains who is using a taken port, and recommends a free one. The same account may reuse its existing port on overwrite.
-- After install or enable, the toolkit runs the shared success checks and shows either “Setup complete” or “One more step.”
+- Initial public macOS release: surgical `Script.js` marker-block listener injection, incremental `Refresh-Nodes` with secret-free node fingerprint matching, `Verify-Setup` unpacked extension checks, and per-profile `Disable-Restore-Defaults` scripts.

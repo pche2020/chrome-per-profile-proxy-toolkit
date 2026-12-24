@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<style>
+  * { box-sizing: border-box; }
+  body {
+    width: 356px;
+    margin: 0;
+    padding: 14px;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    background: #0b0f17;
+    color: #f1f5f9;
+    font-size: 13px;
+  }
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding-bottom: 11px;
+    border-bottom: 1px solid #1e293b;
+    margin-bottom: 11px;
+  }
+  .profile-title { font-weight: 700; font-size: 14px; color: #f8fafc; letter-spacing: -0.01em; }
+  .profile-sub { font-size: 11px; color: #94a3b8; margin-top: 3px; }
+  .pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #14532d66;
+    color: #4ade80;
+    border: 1px solid #22c55e55;
+    white-space: nowrap;
+  }
+  .pill.off {
+    background: #1e293b;
+    color: #94a3b8;
+    border-color: #334155;
+  }
+  .notice {
+    display: none;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+    background: #42200666;
+    border: 1px solid #ca8a0488;
+    color: #fde047;
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 10px;
+    border-radius: 9px;
+    background: #131b2b;
+    margin-bottom: 7px;
+    cursor: pointer;
+    border: 1px solid #1e293b;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .item:hover { border-color: #475569; }
+  .item.active { border-color: #22c55e; background: #14532d38; }
+  .item-title { font-weight: 600; font-size: 12.5px; color: #f8fafc; }
+  .item-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .item-actions { display: flex; align-items: center; gap: 4px; }
+  .btn-def {
+    font-size: 10px;
+    padding: 3px 7px;
+    border-radius: 5px;
+    border: 1px solid #334155;
+    background: #0f172a;
+    color: #cbd5e1;
+    cursor: pointer;
+  }
+  .btn-def.is-def {
+    border-color: #eab30899;
+    color: #fde047;
+    background: #713f1244;
+  }
+  .btn-del {
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid #334155;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+  }
+  .btn-del:hover { border-color: #ef4444; color: #fca5a5; }
+  .guards {
+    margin-top: 10px;
+    padding: 9px 11px;
+    background: #131b2b;
+    border: 1px solid #1e293b;
+    border-radius: 9px;
+    font-size: 11.5px;
+  }
+  .guard-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 5px 0;
+    color: #e2e8f0;
+  }
+  .guard-hint { font-size: 10.5px; color: #64748b; margin-top: 1px; }
+  .actions { display: flex; gap: 6px; margin-top: 10px; }
+  .btn {
+    flex: 1;
+    padding: 7.5px 6px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    font-weight: 600;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .btn-primary { background: #2563eb; color: #fff; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .btn-sec { background: #1e293b; color: #e2e8f0; border-color: #334155; }
+  .btn-sec:hover { border-color: #64748b; }
+  .add-box {
+    display: none;
+    margin-top: 9px;
+    padding: 10px;
+    background: #131b2b;
+    border: 1px solid #334155;
+    border-radius: 9px;
+  }
+  .add-box input, .add-box select {
+    width: 100%;
+    margin-bottom: 7px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid #334155;
+    background: #0b0f17;
+    color: #f8fafc;
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="profile-title" id="acctTitle">Loading...</div>
+      <div class="profile-sub" id="acctSub">重启自动回锁默认线路</div>
+    </div>
+    <div class="pill" id="statusPill">ISOLATED</div>
+  </div>
+  <div class="notice" id="forceOffNotice">
+    当前窗口已通过还原脚本切回系统默认网络；如需恢复独立端口隔离，请双击账号目录中的 Enable.command。
+  </div>
+  <div id="list"></div>
+  <div class="guards">
+    <div class="guard-row">
+      <div>
+        <div>🛡️ Fail-Closed 断流防裸奔</div>
+        <div class="guard-hint">专属端口不可用时阻断流量，严禁直连暴露本机 IP</div>
+      </div>
+      <input type="checkbox" id="chkFailClosed" />
+    </div>
+    <div class="guard-row" style="margin-top:8px;">
+      <div>
+        <div>🔒 WebRTC 防 UDP 旁路泄漏</div>
+        <div class="guard-hint">拦截非代理 STUN 探测，防止泄露局域网与真实公网 IP</div>
+      </div>
+      <input type="checkbox" id="chkWebrtc" />
+    </div>
+  </div>
+  <div class="actions">
+    <button class="btn btn-primary" id="btnCheckIp">🔍 检测出口 IP</button>
+    <button class="btn btn-sec" id="btnRefresh">🔄 重载状态</button>
+    <button class="btn btn-sec" id="btnShowAdd">➕ 新增端口</button>
+  </div>
+  <div class="add-box" id="addBox">
+    <input id="inLabel" placeholder="线路名称 (如 备用专线 · Line B)" />
+    <input id="inBadge" placeholder="角标 2-3 字符 (如 L2)" maxlength="3" />
+    <input id="inPort" type="number" min="1024" max="65535" placeholder="本地 Clash 监听端口 (如 17802)" />
+    <select id="inScheme">
+      <option value="MIXED">MIXED (SOCKS5 + HTTP 推荐)</option>
+      <option value="SOCKS5">SOCKS5</option>
+      <option value="PROXY">HTTP PROXY</option>
+    </select>
+    <button class="btn btn-primary" style="width:100%" id="btnSaveAdd">保存并切换</button>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

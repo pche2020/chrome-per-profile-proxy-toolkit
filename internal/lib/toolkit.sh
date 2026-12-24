@@ -1,5 +1,6 @@
 #!/bin/bash
-# Shared helpers. Never print a node's uuid, password, or other auth fields to the terminal or a dialog.
+# Shared helpers for Chrome Per-Profile Proxy Toolkit v2.0.
+# Never print a node's uuid, password, subscription URL, or other auth fields.
 set -euo pipefail
 
 toolkit_root() {
@@ -13,14 +14,12 @@ toolkit_root() {
   for cand in "$here/../.." "$here/.."; do
     if [ -d "$cand/accounts" ] \
       || [ -f "$cand/GUIDE.md" ] || [ -f "$cand/Install-New-Account.command" ] \
-      || [ -f "$cand/使用说明.md" ] || [ -f "$cand/一键安装-新账号.command" ] \
-      || [ -f "$cand/一键配置.command" ] || [ -f "$cand/README.md" ]; then
+      || [ -f "$cand/setup.sh" ] || [ -f "$cand/README.md" ]; then
       cd "$cand" >/dev/null
       pwd
       return
     fi
   done
-  # Last resort: parent of a legacy lib/ layout
   cd "$here/.." >/dev/null
   pwd
 }
@@ -36,7 +35,6 @@ first_existing_dir() {
   printf '%s\n' "$1"
 }
 
-
 first_existing_file() {
   local f
   for f in "$@"; do
@@ -50,11 +48,10 @@ first_existing_file() {
 }
 
 TOOLKIT_ROOT="$(toolkit_root)"
-LIB="$(first_existing_dir "$TOOLKIT_ROOT/internal/lib" "$TOOLKIT_ROOT/内部/lib" "$TOOLKIT_ROOT/lib")"
-TEMPLATES="$(first_existing_dir "$TOOLKIT_ROOT/internal/templates" "$TOOLKIT_ROOT/内部/templates" "$TOOLKIT_ROOT/templates")"
+LIB="$(first_existing_dir "$TOOLKIT_ROOT/internal/lib" "$TOOLKIT_ROOT/lib")"
+TEMPLATES="$(first_existing_dir "$TOOLKIT_ROOT/internal/templates" "$TOOLKIT_ROOT/templates")"
 ACCOUNTS="$TOOLKIT_ROOT/accounts"
-BACKUPS="$(first_existing_dir "$TOOLKIT_ROOT/backups" "$TOOLKIT_ROOT/备份")"
-HPCJOEY_DIR="${HPCJOEY_DIR:-$HOME/Documents/Chrome-hpcJoey-日本代理}"
+BACKUPS="$(first_existing_dir "$TOOLKIT_ROOT/backups")"
 CLASH_DIR="${CLASH_DIR:-$HOME/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev}"
 CLASH_PROFILES="$CLASH_DIR/profiles"
 SCRIPT_LIVE="$CLASH_PROFILES/Script.js"
@@ -64,8 +61,8 @@ CHROME_USER_DATA="${CHROME_USER_DATA:-$HOME/Library/Application Support/Google/C
 PYTHON="${TOOLKIT_PYTHON:-python3}"
 RESERVED_PORTS_ALWAYS="7890,7895,7898,7899,9097"
 RESERVED_PORT_LABELS="7890:Clash mixed-port,7895:Clash redir-port,7898:Clash socks-port,7899:Clash port,9097:Clash external-controller"
-PORT_MIN=17841
-ALLOC_PORT_MIN=17842
+PORT_MIN=17801
+ALLOC_PORT_MIN=17801
 PORT_MAX=17999
 
 die() { echo "Error: $1" >&2; exit 1; }
@@ -76,7 +73,7 @@ need_macos() {
     return 0
   fi
   if [ "$(uname -s)" != "Darwin" ]; then
-    die "This toolkit runs on macOS (it needs Clash Verge and Chrome on this Mac)."
+    die "This toolkit runs on macOS (requires Clash Verge Rev and Google Chrome)."
   fi
 }
 
@@ -86,12 +83,12 @@ skip_interactive() {
 
 need_tools() {
   command -v "$PYTHON" >/dev/null || die "python3 not found"
-    [ -f "$LIB/script_edit.py" ] || die "$LIB/script_edit.py not found"
+  [ -f "$LIB/script_edit.py" ] || die "$LIB/script_edit.py not found"
   [ -f "$LIB/extract_node.py" ] || die "$LIB/extract_node.py not found"
 }
 
 json_escape() {
-  "$PYTHON" -c 'import json,sys; print(json.dumps(sys.stdin.read()[:-1] if False else sys.argv[1], ensure_ascii=False))' "$1"
+  "$PYTHON" -c 'import json,sys; print(json.dumps(sys.argv[1], ensure_ascii=False))' "$1"
 }
 
 notify() {
@@ -115,30 +112,6 @@ ask_text() {
   osascript -e "text returned of (display dialog $(json_escape "$prompt") default answer $(json_escape "$default") buttons {\"Cancel\",\"OK\"} default button 2 cancel button 1 with title $(json_escape "$title"))"
 }
 
-ask_list() {
-  local title="$1" prompt="$2"
-  shift 2
-  if [ "$#" -eq 0 ]; then
-    die "No options available: $title"
-  fi
-  if [ "${TOOLKIT_NONINTERACTIVE:-}" = "1" ]; then
-    die "Non-interactive mode is missing a required value: $title"
-  fi
-  local items="" arg
-  for arg in "$@"; do
-    items+=" $(json_escape "$arg")"
-  done
-  # shellcheck disable=SC2086
-  local out
-  out="$(osascript -e "choose from list {$(echo $items | sed 's/^ //;s/ /,/g')} with prompt $(json_escape "$prompt") with title $(json_escape "$title") multiple selections allowed false empty selection allowed false")" || true
-  if [ -z "$out" ] || [ "$out" = "false" ]; then
-    die "Cancelled"
-  fi
-  printf '%s\n' "$out"
-}
-
-# choose from list with comma-separated reconstruction is unsafe if names contain commas.
-# Use a file-based AppleScript list builder instead.
 ask_list_safe() {
   local title="$1" prompt="$2" listfile="$3"
   if [ "${TOOLKIT_NONINTERACTIVE:-}" = "1" ]; then
@@ -153,7 +126,6 @@ title, prompt, path = sys.argv[1], sys.argv[2], sys.argv[3]
 items = [ln.rstrip("\n") for ln in Path(path).read_text(encoding="utf-8").splitlines() if ln.strip()]
 if not items:
     sys.exit(2)
-# AppleScript list
 def q(s):
     return json.dumps(s, ensure_ascii=False)
 body = ",".join(q(i) for i in items)
@@ -181,7 +153,6 @@ backup_script() {
     shasum -a 256 "$dest/Script.js" > "$dest/SHA256SUMS"
   fi
   if [ -f "$PROFILES_YAML" ]; then
-    # profiles.yaml may contain subscription URLs; keep the backup only in the local backups folder and never print it
     cp -p "$PROFILES_YAML" "$dest/profiles.yaml"
   fi
   echo "$dest"
@@ -193,7 +164,6 @@ list_chrome_rows() {
 }
 
 resolve_chrome_profile() {
-  # Legacy caller: exact match on the profile directory name. For email, use resolve_chrome_account.
   local want="$1"
   local dir name email
   while IFS=$'\t' read -r dir name email; do
@@ -207,16 +177,14 @@ resolve_chrome_profile() {
 }
 
 chrome_resolve_input() {
-  # Print a status/mode header and match rows: dir\tname\temail
   local input="$1" mode="${2:-auto}"
   "$PYTHON" "$LIB/list_sources.py" chrome-resolve --local-state "$CHROME_LOCAL_STATE" --input "$input" --mode "$mode"
 }
 
 confirm_chrome_account() {
   local email="$1" name="$2" directory="$3"
-  local line="A dedicated node will be installed for this Chrome account:
+  local line="A dedicated proxy listener will be installed for this Chrome profile:
 ${email:-(no signed-in email)} → ${name} → ${directory}"
-  # Confirmation text goes to stderr so command substitution does not capture it
   echo "$line" >&2
   if skip_interactive || [ "${TOOLKIT_YES:-}" = "1" ]; then
     echo "Confirmed." >&2
@@ -224,12 +192,12 @@ ${email:-(no signed-in email)} → ${name} → ${directory}"
   fi
   local ans
   if command -v osascript >/dev/null; then
-    if osascript -e "display dialog $(json_escape "$line") buttons {\"Cancel\",\"Confirm\"} default button 2 cancel button 1 with title $(json_escape "Confirm Chrome account")" >/dev/null; then
+    if osascript -e "display dialog $(json_escape "$line") buttons {\"Cancel\",\"Confirm\"} default button 2 cancel button 1 with title $(json_escape "Confirm Chrome profile")" >/dev/null; then
       return 0
     fi
     die "Cancelled"
   fi
-  ans="$(ask_text "Confirm Chrome account" "${line}
+  ans="$(ask_text "Confirm Chrome profile" "${line}
 
 Type Y to confirm, or N to cancel." "Y")" || die "Cancelled"
   case "$(printf '%s' "$ans" | tr '[:upper:]' '[:lower:]')" in
@@ -247,37 +215,35 @@ list_logged_in_emails() {
 }
 
 resolve_and_confirm_chrome() {
-  # Argument: user input (email or profile directory name). Output: dir\tname\temail
   local raw="$1" mode="${2:-auto}"
-  [ -f "$CHROME_LOCAL_STATE" ] || die "Chrome Local State was not found. Confirm Google Chrome is installed. This only reads the profile list; it does not change Chrome."
-  local out status mode_used
+  [ -f "$CHROME_LOCAL_STATE" ] || die "Chrome Local State was not found. Confirm Google Chrome is installed."
+  local out status
   set +e
   out="$(chrome_resolve_input "$raw" "$mode" 2>/dev/null)"
   local rc=$?
   set -e
   status="$(printf '%s\n' "$out" | awk -F= '/^status=/{print $2; exit}')"
-  mode_used="$(printf '%s\n' "$out" | awk -F= '/^mode=/{print $2; exit}')"
   local rows
   rows="$(printf '%s\n' "$out" | awk -F '\t' 'NF>=2 && $0 !~ /^status=/ && $0 !~ /^mode=/')"
   if [ "$rc" != "0" ] || [ "$status" = "none" ] || [ -z "$rows" ]; then
     if [ "$mode" = "email" ] || { [ "$mode" = "auto" ] && [[ "$raw" == *@* ]]; }; then
-      echo "No Chrome profile is signed in as "${raw}". Check that this address is signed in to Chrome." >&2
-      echo "Signed-in addresses on this Mac (no guessing):" >&2
+      echo "No Chrome profile is signed in as \"${raw}\"." >&2
+      echo "Signed-in addresses on this Mac:" >&2
       local listed
       listed="$(list_logged_in_emails)"
       if [ -n "$listed" ]; then
         printf '%s\n' "$listed" >&2
       else
-        echo "(No Google-signed-in profiles. You can use a profile directory name instead, such as Default or Profile 5.)" >&2
+        echo "(No Google-signed-in profiles. Pass --profile-dir instead, such as Default or Profile 1.)" >&2
       fi
-      die "Retry with one of the addresses above, or use a profile directory name if the profile is not signed in to Google."
+      die "Retry with one of the addresses above, or pass --profile-dir."
     fi
-    die "Profile directory "${raw}" was not found. Run internal/list-chrome-profiles.sh to see directory names. Profiles that are not signed in to Google can only be selected by directory name."
+    die "Profile directory \"${raw}\" was not found. Run internal/list-chrome-profiles.sh to inspect local profile directories."
   fi
   if [ "$status" = "many" ]; then
-    echo "This email matches more than one Chrome profile. Choose one directory; do not guess:" >&2
+    echo "This email matches more than one Chrome profile. Choose one directory explicitly:" >&2
     printf '%s\n' "$rows" | awk -F '\t' '{printf "  %s → %s → %s\n", ($3==""?"(no signed-in email)":$3), $2, $1}' >&2
-    die "Pass --profile-dir with the profile directory name (for example, Profile 5)."
+    die "Pass --profile-dir with the exact directory name (for example, Profile 1)."
   fi
   local dir name email
   IFS=$'\t' read -r dir name email < <(printf '%s\n' "$rows" | head -n1)
@@ -292,7 +258,6 @@ list_subs_rows() {
 }
 
 resolve_subscription() {
-  # prints: uid \t name \t file
   local want="$1"
   local name uid file flag matches
   matches="$(mktemp)"
@@ -307,12 +272,6 @@ resolve_subscription() {
     rm -f "$matches"
     return 1
   fi
-  if [ "$n" = "1" ]; then
-    cat "$matches"
-    rm -f "$matches"
-    return 0
-  fi
-  # Duplicate subscription names: print all matches and let the caller decide
   cat "$matches"
   rm -f "$matches"
   return 0
@@ -326,8 +285,7 @@ resolve_live_node_name() {
 refresh_nodes_now() {
   local extra="${1:-}"
   # shellcheck disable=SC2086
-  "$PYTHON" "$LIB/refresh_nodes.py" --toolkit-root "$TOOLKIT_ROOT" --clash-dir "$CLASH_DIR" \
-    ${HPCJOEY_DIR:+--hpcjoey-dir "$HPCJOEY_DIR"} $extra
+  "$PYTHON" "$LIB/refresh_nodes.py" --toolkit-root "$TOOLKIT_ROOT" --clash-dir "$CLASH_DIR" $extra
 }
 
 subscription_file_path() {
@@ -343,7 +301,6 @@ used_script_ports() {
   printf '%s' "$ports" | tr -cd '0-9,'
 }
 
-# Legacy function name
 used_ports() { used_script_ports; }
 
 port_listening() {
@@ -356,7 +313,6 @@ port_listening() {
       return 0
     fi
   fi
-  # lsof may miss a port listening with service privileges; also confirm with a local connect
   "$PYTHON" -c 'import socket,sys
 s=socket.socket(); s.settimeout(0.4)
 try:
@@ -368,12 +324,11 @@ finally:
     s.close()' "$p" 2>/dev/null
 }
 
-# Output: port<TAB>reason. The same port may appear on more than one line.
 port_occupancy_rows() {
   local allow_id="${1:-}"
   local p label id name email meta
   IFS=',' read -r -a reserved <<< "$RESERVED_PORTS_ALWAYS"
-  local i pair key val
+  local pair key val
   IFS=',' read -r -a labels <<< "$RESERVED_PORT_LABELS"
   for p in "${reserved[@]}"; do
     [ -n "$p" ] || continue
@@ -388,10 +343,6 @@ port_occupancy_rows() {
     done
     printf '%s\t%s\n' "$p" "$label"
   done
-  # 17841 is always treated as reserved for a pre-existing hpcJoey setup, unless that account is the one being changed
-  if [ "$allow_id" != "hpcjoey-jp" ] && [ "$allow_id" != "hpcJoey" ] && [ "$allow_id" != "hpcjoey" ]; then
-    printf '%s\t%s\n' "17841" "reserved port (hpcJoey)"
-  fi
   local script_ports own_port=""
   if [ -n "$allow_id" ] && [ -f "$(account_meta_path "$allow_id" 2>/dev/null || true)" ]; then
     own_port="$(load_meta_field "$allow_id" port 2>/dev/null || true)"
@@ -401,10 +352,6 @@ port_occupancy_rows() {
     IFS=',' read -r -a arr <<< "$script_ports"
     for p in "${arr[@]}"; do
       [ -n "$p" ] || continue
-      if [ "$p" = "17841" ]; then
-        continue
-      fi
-      # When overwriting the same account, allow it to keep the port already written in Script.js
       if [ -n "$own_port" ] && [ "$p" = "$own_port" ]; then
         continue
       fi
@@ -412,7 +359,7 @@ port_occupancy_rows() {
     done
   fi
   if [ -d "$ACCOUNTS" ]; then
-    for meta in "$ACCOUNTS"/*/internal/meta.json "$ACCOUNTS"/*/内部/meta.json "$ACCOUNTS"/*/meta.json; do
+    for meta in "$ACCOUNTS"/*/internal/meta.json "$ACCOUNTS"/*/meta.json; do
       [ -f "$meta" ] || continue
       "$PYTHON" -c 'import json,sys
 from pathlib import Path
@@ -426,7 +373,7 @@ print("\t".join([str(int(port)), str(d.get("id") or ""), str(d.get("chrome_profi
         if [ -n "$allow_id" ] && [ "$id" = "$allow_id" ]; then
           continue
         fi
-        label="account ${name:-$id}"
+        label="profile ${name:-$id}"
         [ -n "$email" ] && label="${label}（${email}）"
         printf '%s\t%s\n' "$p" "$label"
       done
@@ -449,7 +396,7 @@ for line in sys.stdin:
     if len(parts) < 2 or not parts[0].isdigit():
         continue
     p = int(parts[0])
-    if p < 17841 or p > 17999:
+    if p < 17801 or p > 17999:
         continue
     reason = parts[1]
     cur = desc.get(p, [])
@@ -476,7 +423,6 @@ next_free_port() {
 }
 
 port_error() {
-  # An empty value means auto-assign later and is not an error
   local raw="$1" allow_id="${2:-}"
   local p reasons
   p="$(printf '%s' "$raw" | tr -d '[:space:]')"
@@ -484,11 +430,11 @@ port_error() {
     return 0
   fi
   if ! [[ "$p" =~ ^[0-9]+$ ]]; then
-    echo "The port must be an integer between 17842 and 17999. Do not enter a node name or an IP address."
+    echo "The port must be an integer between 17801 and 17999. Do not enter a node name or an IP address."
     return 1
   fi
   if [ "$p" -lt "$ALLOC_PORT_MIN" ] || [ "$p" -gt "$PORT_MAX" ]; then
-    echo "Port $p is outside the allowed range 17842–17999. 17841 is reserved, and Clash main ports cannot be used."
+    echo "Port $p is outside the allowed dedicated range 17801–17999 (Clash main ports cannot be used)."
     return 1
   fi
   reasons="$(port_reasons "$p" "$allow_id" | paste -sd ', ' -)"
@@ -505,7 +451,6 @@ port_error() {
 
 port_taken() {
   local p="$1" used="${2:-}"
-  # Legacy caller: still honors a comma-separated list in used
   if [ -n "$used" ]; then
     case ",$RESERVED_PORTS_ALWAYS,$used," in
       *",$p,"*) return 0 ;;
@@ -516,11 +461,9 @@ port_taken() {
 }
 
 resolve_port() {
-  # Usage: resolve_port [preferred port] [current account id]
-  # In interactive mode, an unavailable port shows who is using it and a recommended free port, then asks again.
   local preferred="${1:-}" account_id="${2:-}"
   local suggested ans err
-  suggested="$(next_free_port "$account_id")" || die "No free port is available in 17842-17999"
+  suggested="$(next_free_port "$account_id")" || die "No free port is available in 17801-17999"
   preferred="$(printf '%s' "$preferred" | tr -d '[:space:]')"
   if skip_interactive; then
     if [ -z "$preferred" ]; then
@@ -546,7 +489,7 @@ Recommended free port: ${suggested}. Enter this port, or leave it blank to auto-
 Dedicated ports already in use: $(occupied_ports_summary "$account_id")" "$suggested")" || die "Cancelled"
     preferred="$(printf '%s' "$ans" | tr -d '[:space:]')"
   else
-    ans="$(ask_text "Dedicated port (optional)" "Leave the dedicated port blank to auto-assign (recommended free port: ${suggested}). Range: 17842–17999.
+    ans="$(ask_text "Dedicated port (optional)" "Leave blank to auto-assign (recommended free port: ${suggested}). Range: 17801–17999.
 Dedicated ports already in use: $(occupied_ports_summary "$account_id")" "")" || die "Cancelled"
     preferred="$(printf '%s' "$ans" | tr -d '[:space:]')"
   fi
@@ -560,7 +503,7 @@ Dedicated ports already in use: $(occupied_ports_summary "$account_id")" "")" ||
       fi
       return 0
     fi
-    suggested="$(next_free_port "$account_id")" || die "No free port is available in 17842-17999"
+    suggested="$(next_free_port "$account_id")" || die "No free port is available in 17801-17999"
     ans="$(ask_text "Port unavailable" "${err}
 
 Recommended free port: ${suggested}. Enter this port, or leave it blank to auto-assign.
@@ -569,7 +512,6 @@ Dedicated ports already in use: $(occupied_ports_summary "$account_id")" "$sugge
   done
 }
 
-# Legacy function name
 pick_port() {
   resolve_port "${1:-}" "${2:-}"
 }
@@ -584,26 +526,71 @@ sanitize_id() {
     id="$profile_dir"
   fi
   id="$(echo "$id" | tr '[:upper:]' '[:lower:]' | tr -c 'A-Za-z0-9._-' '-' | sed 's/-\+/-/g;s/^-//;s/-$//')"
-  [ -n "$id" ] || id="account"
-  # Avoid clashing with a migrated hpcjoey-jp id: a profile named hpcJoey keeps the id hpcjoey
+  [ -n "$id" ] || id="profile"
   echo "$id"
 }
 
 write_extension() {
-  local dest="$1" ext_name="$2" port="$3" mode="${4:-proxy}"
+  local dest="$1" ext_name="$2" port="$3" mode="${4:-proxy}" account_id="${5:-profile}"
   mkdir -p "$dest"
-  local manifest bg
-  manifest="$(cat "$TEMPLATES/manifest.json.tpl")"
-  manifest="${manifest//__EXT_NAME__/$ext_name}"
-  manifest="${manifest//__PORT__/$port}"
-  printf '%s\n' "$manifest" > "$dest/manifest.json"
-  if [ "$mode" = "direct" ]; then
-    cp "$TEMPLATES/background-direct.js" "$dest/background.js"
-  else
-    bg="$(cat "$TEMPLATES/background.js.tpl")"
-    bg="${bg//__PORT__/$port}"
-    printf '%s\n' "$bg" > "$dest/background.js"
+
+  local profile_name="$account_id" profile_dir="Default" email="" node_name="Dedicated Line"
+  if [ -f "$(account_meta_path "$account_id")" ]; then
+    profile_name="$(load_meta_field "$account_id" chrome_profile_name)"
+    profile_dir="$(load_meta_field "$account_id" chrome_profile_dir)"
+    email="$(load_meta_field "$account_id" chrome_gmail)"
+    node_name="$(load_meta_field "$account_id" node_name)"
   fi
+  [ -n "$profile_name" ] || profile_name="$account_id"
+  [ -n "$profile_dir" ] || profile_dir="Default"
+  [ -n "$node_name" ] || node_name="Dedicated Line"
+
+  "$PYTHON" - <<'PY' "$TEMPLATES" "$dest" "$ext_name" "$port" "$mode" "$account_id" "$profile_name" "$profile_dir" "$email" "$node_name"
+import json, re, shutil, sys
+from pathlib import Path
+
+tpl_dir = Path(sys.argv[1])
+dest = Path(sys.argv[2])
+ext_name = sys.argv[3]
+port = int(sys.argv[4])
+mode = sys.argv[5]
+account_id = sys.argv[6]
+profile_name = sys.argv[7]
+profile_dir = sys.argv[8]
+email = sys.argv[9]
+node_name = sys.argv[10]
+
+force_off = (mode == "direct")
+account_label = f"{profile_name} ({email})" if email else profile_name
+badge_raw = re.sub(r"[^A-Za-z0-9]", "", profile_name)[:2].upper()
+if not badge_raw:
+    m = re.search(r"\d+", profile_dir)
+    badge_raw = f"P{m.group(0)}"[:3] if m else "ON"
+
+manifest_tpl = (tpl_dir / "manifest.json.tpl").read_text(encoding="utf-8")
+manifest_txt = manifest_tpl.replace("__EXT_NAME_JSON__", json.dumps(ext_name, ensure_ascii=False))
+(dest / "manifest.json").write_text(manifest_txt, encoding="utf-8")
+
+config_tpl = (tpl_dir / "config.js.tpl").read_text(encoding="utf-8")
+repls = {
+    "__ACCOUNT_ID_JSON__": json.dumps(account_id, ensure_ascii=False),
+    "__PROFILE_NAME_JSON__": json.dumps(profile_name, ensure_ascii=False),
+    "__PROFILE_DIR_JSON__": json.dumps(profile_dir, ensure_ascii=False),
+    "__ACCOUNT_LABEL_JSON__": json.dumps(account_label, ensure_ascii=False),
+    "__DEFAULT_ENDPOINT_ID_JSON__": json.dumps("off" if force_off else "dedicated-primary"),
+    "__FORCE_OFF_BOOL__": "true" if force_off else "false",
+    "__NODE_LABEL_JSON__": json.dumps(f"🔒 {node_name}", ensure_ascii=False),
+    "__BADGE_JSON__": json.dumps(badge_raw, ensure_ascii=False),
+    "__PORT__": str(port),
+}
+for k, v in repls.items():
+    config_tpl = config_tpl.replace(k, v)
+(dest / "config.js").write_text(config_tpl, encoding="utf-8")
+
+shutil.copyfile(tpl_dir / "background.js.tpl", dest / "background.js")
+shutil.copyfile(tpl_dir / "popup.html", dest / "popup.html")
+shutil.copyfile(tpl_dir / "popup.js", dest / "popup.js")
+PY
 }
 
 write_account_commands() {
@@ -632,9 +619,6 @@ fi
 if [ -f "\$ROOT/internal/refresh-nodes.sh" ]; then
   exec /bin/bash "\$ROOT/internal/refresh-nodes.sh" "\$@"
 fi
-if [ -f "\$ROOT/刷新节点.command" ]; then
-  exec /bin/bash "\$ROOT/刷新节点.command" "\$@"
-fi
 echo "Refresh-Nodes script not found" >&2
 exit 1
 CMD
@@ -646,8 +630,6 @@ if [ -f "\$ROOT/internal/verify-setup.sh" ]; then
   exec /bin/bash "\$ROOT/internal/verify-setup.sh" --account "\$ACCOUNT_ID" "\$@"
 elif [ -f "\$ROOT/internal/verify-account.sh" ]; then
   exec /bin/bash "\$ROOT/internal/verify-account.sh" "\$ACCOUNT_ID" "\$@"
-elif [ -f "\$ROOT/内部/验证配置.sh" ]; then
-  exec /bin/bash "\$ROOT/内部/验证配置.sh" --account "\$ACCOUNT_ID" "\$@"
 fi
 echo "Verify-Setup script not found" >&2
 exit 1
@@ -660,8 +642,6 @@ account_meta_path() {
   local id="$1"
   if [ -f "$ACCOUNTS/$id/internal/meta.json" ]; then
     echo "$ACCOUNTS/$id/internal/meta.json"
-  elif [ -f "$ACCOUNTS/$id/内部/meta.json" ]; then
-    echo "$ACCOUNTS/$id/内部/meta.json"
   elif [ -f "$ACCOUNTS/$id/meta.json" ]; then
     echo "$ACCOUNTS/$id/meta.json"
   else
@@ -673,8 +653,6 @@ account_block_path() {
   local id="$1"
   if [ -f "$ACCOUNTS/$id/internal/block.js" ]; then
     echo "$ACCOUNTS/$id/internal/block.js"
-  elif [ -f "$ACCOUNTS/$id/内部/block.js" ]; then
-    echo "$ACCOUNTS/$id/内部/block.js"
   elif [ -f "$ACCOUNTS/$id/block.js" ]; then
     echo "$ACCOUNTS/$id/block.js"
   else
@@ -687,14 +665,7 @@ account_ext_dir() {
 }
 
 account_inner_dir() {
-  local id="$1"
-  if [ -d "$ACCOUNTS/$id/internal" ]; then
-    echo "$ACCOUNTS/$id/internal"
-  elif [ -d "$ACCOUNTS/$id/内部" ]; then
-    echo "$ACCOUNTS/$id/内部"
-  else
-    echo "$ACCOUNTS/$id/internal"
-  fi
+  echo "$ACCOUNTS/$1/internal"
 }
 
 load_meta_field() {
@@ -704,8 +675,9 @@ load_meta_field() {
 
 apply_block() {
   local account_id="$1"
-  local block="$(account_block_path "$account_id")"
-  [ -f "$block" ] || die "$block not found. Run the one-click installer first."
+  local block
+  block="$(account_block_path "$account_id")"
+  [ -f "$block" ] || die "$block not found. Run the installer first."
   [ -f "$SCRIPT_LIVE" ] || die "The global extension script Script.js was not found"
   "$PYTHON" "$LIB/script_edit.py" upsert "$SCRIPT_LIVE" --id "$account_id" --block "$block"
 }
@@ -728,7 +700,6 @@ wait_for_port() {
 }
 
 check_exit_ip() {
-  # Set EXIT_IP and EXIT_GEO, and print a one-line summary. Never print node credentials.
   local port="$1"
   EXIT_IP=""
   EXIT_GEO=""
@@ -751,7 +722,7 @@ check_exit_ip() {
     fi
   done
   if [ -z "$EXIT_IP" ]; then
-    echo "Port $port is listening, but an exit IP could not be fetched (the network or node may be temporarily unavailable)."
+    echo "Port $port is listening, but an exit IP could not be fetched (the upstream node may be unreachable)."
     return 1
   fi
   EXIT_GEO="$("$PYTHON" -c '
@@ -793,17 +764,11 @@ sys.path.insert(0, sys.argv[2])
 import script_edit as se
 text=Path(sys.argv[1]).read_text(encoding="utf-8")
 aid=sys.argv[3]
-ids=se.list_account_ids(text)
-if aid in ids:
-    raise SystemExit(0)
-if aid in ("hpcjoey-jp","hpcJoey","hpcjoey") and se.has_hpcjoey(text):
-    raise SystemExit(0)
-raise SystemExit(1)
+raise SystemExit(0 if aid in se.list_account_ids(text) else 1)
 ' "$SCRIPT_LIVE" "$LIB" "$account_id"
 }
 
 check_js_syntax() {
-  # 0=pass 1=fail 2=skipped (no checker available)
   local file="$1"
   [ -f "$file" ] || return 1
   if command -v node >/dev/null 2>&1; then
@@ -821,51 +786,7 @@ check_js_syntax() {
   return 2
 }
 
-is_hpcjoey_id() {
-  local q
-  q="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-  case "$q" in
-    hpcjoey|hpcjoey-jp|hpcjoeyjp) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-hpcjoey_profile_dir() {
-  printf '%s\n' "${HPCJOEY_CHROME_DIR:-Profile 9}"
-}
-
-hpcjoey_node_name() {
-  # Read only the node= display name from the Script.js marker-block comment; never read credential fields
-  if [ ! -f "$SCRIPT_LIVE" ]; then
-    echo "hpcJoey node"
-    return 0
-  fi
-  "$PYTHON" -c '
-import re, sys
-from pathlib import Path
-text = Path(sys.argv[1]).read_text(encoding="utf-8")
-block = ""
-m = re.search(r"// >>> chrome-dedicated:hpcjoey-jp.*?\n(.*?)// <<< chrome-dedicated:hpcjoey-jp", text, re.S)
-if m:
-    block = m.group(1)
-for ln in block.splitlines():
-    if "node=" not in ln:
-        continue
-    low = ln.lower()
-    if "uuid" in low or "password" in low:
-        continue
-    mm = re.search(r"node=(\S+(?:\s+\S+)*?)(?:\s{2,}|\s+copied=|\s*$)", ln)
-    if mm:
-        name = mm.group(1).strip()
-        if name:
-            print(name)
-            raise SystemExit(0)
-print("hpcJoey node")
-' "$SCRIPT_LIVE"
-}
-
 check_chrome_extension() {
-  # Set EXT_LOADED / EXT_ENABLED / EXT_OK / EXT_MSG. Reads only Preferences / Secure Preferences.
   local profile_dir="$1" ext_dir="$2"
   EXT_LOADED=0
   EXT_ENABLED=0
@@ -896,26 +817,23 @@ check_chrome_extension() {
 }
 
 find_account_id() {
-  local query="$1" id meta email name
+  local query="$1" id meta email name dir
   query="$(printf '%s' "$query" | tr -d '[:space:]')"
   [ -n "$query" ] || return 1
-  if is_hpcjoey_id "$query"; then
-    echo "hpcJoey"
-    return 0
-  fi
   if [ -f "$(account_meta_path "$query")" ]; then
     echo "$query"
     return 0
   fi
   if [ -d "$ACCOUNTS" ]; then
-    for meta in "$ACCOUNTS"/*/internal/meta.json "$ACCOUNTS"/*/内部/meta.json "$ACCOUNTS"/*/meta.json; do
+    for meta in "$ACCOUNTS"/*/internal/meta.json "$ACCOUNTS"/*/meta.json; do
       [ -f "$meta" ] || continue
       id="$(basename "$(dirname "$meta")")"
-      if [ "$id" = "internal" ] || [ "$id" = "内部" ]; then id="$(basename "$(dirname "$(dirname "$meta")")")"; fi
+      if [ "$id" = "internal" ]; then id="$(basename "$(dirname "$(dirname "$meta")")")"; fi
       email="$(load_meta_field "$id" chrome_gmail)"
       name="$(load_meta_field "$id" chrome_profile_name)"
+      dir="$(load_meta_field "$id" chrome_profile_dir)"
       if [ "$(printf '%s' "$email" | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$query" | tr '[:upper:]' '[:lower:]')" ] \
-        || [ "$name" = "$query" ]; then
+        || [ "$name" = "$query" ] || [ "$dir" = "$query" ]; then
         echo "$id"
         return 0
       fi
@@ -933,47 +851,34 @@ open_extension_folder() {
   open "$dir" >/dev/null 2>&1 || true
 }
 
-# Collect verification results read-only. VERIFY_ERRORS / VERIFY_NOTES are newline-separated text.
 collect_account_status() {
   local account_id="$1"
   VERIFY_ERRORS=""
   VERIFY_NOTES=""
   local dest ext_dir enable_cmd disable_cmd meta name email dir port node
-  if is_hpcjoey_id "$account_id"; then
-    dest="$HPCJOEY_DIR"
-    ext_dir="$HPCJOEY_DIR/chrome-extension"
-    enable_cmd="$(first_existing_file "$HPCJOEY_DIR/Enable.command" "$HPCJOEY_DIR/开启.command")"
-    disable_cmd="$(first_existing_file "$HPCJOEY_DIR/Disable-Restore-Defaults.command" "$HPCJOEY_DIR/关闭-恢复默认.command")"
-    name="hpcJoey"
-    email=""
-    dir="$(hpcjoey_profile_dir)"
-    port="17841"
-    node="$(hpcjoey_node_name)"
-    account_id="hpcjoey-jp"
-  else
-    dest="$ACCOUNTS/$account_id"
-    ext_dir="$(account_ext_dir "$account_id")"
-    enable_cmd="$(first_existing_file "$dest/Enable.command" "$dest/开启.command")"
-    disable_cmd="$(first_existing_file "$dest/Disable-Restore-Defaults.command" "$dest/关闭-恢复默认.command")"
-    meta="$(account_meta_path "$account_id")"
-    if [ ! -f "$meta" ]; then
-      VERIFY_ERRORS="${VERIFY_ERRORS}No configuration was found for account ${account_id}."$'\n'
-      return 1
-    fi
-    name="$(load_meta_field "$account_id" chrome_profile_name)"
-    email="$(load_meta_field "$account_id" chrome_gmail)"
-    dir="$(load_meta_field "$account_id" chrome_profile_dir)"
-    port="$(load_meta_field "$account_id" port)"
-    node="$(load_meta_field "$account_id" node_name)"
+  dest="$ACCOUNTS/$account_id"
+  ext_dir="$(account_ext_dir "$account_id")"
+  enable_cmd="$(first_existing_file "$dest/Enable.command")"
+  disable_cmd="$(first_existing_file "$dest/Disable-Restore-Defaults.command")"
+  meta="$(account_meta_path "$account_id")"
+  if [ ! -f "$meta" ]; then
+    VERIFY_ERRORS="${VERIFY_ERRORS}No configuration was found for account ${account_id}."$'\n'
+    return 1
   fi
+  name="$(load_meta_field "$account_id" chrome_profile_name)"
+  email="$(load_meta_field "$account_id" chrome_gmail)"
+  dir="$(load_meta_field "$account_id" chrome_profile_dir)"
+  port="$(load_meta_field "$account_id" port)"
+  node="$(load_meta_field "$account_id" node_name)"
+
   [ -d "$ext_dir" ] && [ -f "$ext_dir/manifest.json" ] && [ -f "$ext_dir/background.js" ] \
     || VERIFY_ERRORS="${VERIFY_ERRORS}Incomplete extension directory: ${ext_dir}"$'\n'
   [ -x "$enable_cmd" ] || [ -f "$enable_cmd" ] || VERIFY_ERRORS="${VERIFY_ERRORS}Missing enable script: ${enable_cmd}"$'\n'
   [ -x "$disable_cmd" ] || [ -f "$disable_cmd" ] || VERIFY_ERRORS="${VERIFY_ERRORS}Missing disable script: ${disable_cmd}"$'\n'
   if has_account_block "$account_id"; then
-    VERIFY_NOTES="${VERIFY_NOTES}Script.js already contains this account's marker block."$'\n'
+    VERIFY_NOTES="${VERIFY_NOTES}Script.js already contains this profile's marker block."$'\n'
   else
-    VERIFY_ERRORS="${VERIFY_ERRORS}Script.js does not contain this account's marker block. Run the installer again, or use Enable.command."$'\n'
+    VERIFY_ERRORS="${VERIFY_ERRORS}Script.js does not contain this profile's marker block. Run the installer again, or use Enable.command."$'\n'
   fi
   if [ -f "$SCRIPT_LIVE" ]; then
     set +e
@@ -1007,7 +912,6 @@ collect_account_status() {
 }
 
 verify_and_announce() {
-  # kind=install|enable|status
   local account_id="$1" kind="${2:-status}"
   local wait_listen=0
   if [ "$kind" = "install" ] || [ "$kind" = "enable" ]; then
@@ -1015,24 +919,22 @@ verify_and_announce() {
   fi
   collect_account_status "$account_id"
   local summary hint
-  summary="Account: ${ACCOUNT_EMAIL:-(no signed-in email)} → ${ACCOUNT_NAME} → ${ACCOUNT_DIR}
+  summary="Profile: ${ACCOUNT_EMAIL:-(no signed-in email)} → ${ACCOUNT_NAME} → ${ACCOUNT_DIR}
 Node: ${ACCOUNT_NODE}
 Port: 127.0.0.1:${ACCOUNT_PORT}
 Extension folder: ${ACCOUNT_EXT}"
-  hint="You can also double-click Verify-Setup.command at any time, or run: internal/verify-account.sh ${ACCOUNT_EMAIL:-$account_id}"
+  hint="You can also run ./setup.sh verify or double-click Verify-Setup.command at any time."
 
   if [ -n "$VERIFY_ERRORS" ]; then
     notify "⚠️ One more step" "Setup is not fully complete yet:
 ${VERIFY_ERRORS}
 ${summary}
 
-What to do: make sure Clash Verge is running, double-click Enable.command in this account folder, then click the current subscription on the profiles page. If the extension is not loaded yet, open chrome://extensions in this Chrome profile, turn on Developer mode, and load the extension folder above."
+What to do: make sure Clash Verge is running, run Enable.command in this profile folder, then click the current subscription on the profiles page. If the extension is not loaded yet, open chrome://extensions in this Chrome profile, turn on Developer mode, and load the extension folder above."
     open_extension_folder "$ACCOUNT_EXT"
     return 1
   fi
 
-  # Install/enable unit tests only check files by default, so they do not wait for a real port.
-  # Verify-setup (kind=status) and TOOLKIT_VERIFY_RUNTIME=1 must include the port, exit IP, and extension in the success criteria.
   if [ "$wait_listen" = "1" ] && [ "${TOOLKIT_VERIFY_RUNTIME:-}" != "1" ] && skip_interactive; then
     echo "File checks passed (test/non-interactive mode; not waiting for the port to listen)."
     echo "$summary"
@@ -1040,13 +942,13 @@ What to do: make sure Clash Verge is running, double-click Enable.command in thi
   fi
 
   if [ "$wait_listen" = "1" ] && ! skip_interactive; then
-    notify "Click the current subscription in Clash Verge, then click OK" "The files are written, but one more step is required before they take effect: on the Clash Verge profiles page, click the subscription you are currently using (do not restart Clash). Then come back here and click OK. The script will check port ${ACCOUNT_PORT}, the exit IP, and the extension.
+    notify "Click the current subscription in Clash Verge, then click OK" "The files are written. Next: on the Clash Verge profiles page, click the subscription you are currently using (do not restart Clash). Then come back here and click OK. The script will check port ${ACCOUNT_PORT}, the exit IP, and the v2 Guard extension.
 ${summary}"
     if ! wait_for_port "$ACCOUNT_PORT" up 50; then
-      notify "⚠️ One more step" "The config files are written, but port ${ACCOUNT_PORT} is not listening yet. Usually this means the current subscription has not been clicked on the Clash Verge profiles page, or you need to wait a few seconds after clicking.
+      notify "⚠️ One more step" "The config files are written, but port ${ACCOUNT_PORT} is not listening yet. Usually this means the current subscription has not been clicked on the Clash Verge profiles page.
 ${summary}
 
-Click the current subscription again, then double-click Verify-Setup.command.
+Click the current subscription again, then run Verify-Setup.command.
 If you still need to load the extension, open chrome://extensions in this profile and select:
 ${ACCOUNT_EXT}"
       open_extension_folder "$ACCOUNT_EXT"
@@ -1064,22 +966,21 @@ ${hint}"
   fi
 
   if ! check_exit_ip "$ACCOUNT_PORT"; then
-    notify "⚠️ One more step" "Port ${ACCOUNT_PORT} is listening, but an exit IP has not been fetched yet. The node may be temporarily unreachable, or you may need to click the subscription once more.
+    notify "⚠️ One more step" "Port ${ACCOUNT_PORT} is listening, but an exit IP has not been fetched yet. The upstream node may be unreachable, or you may need to click the subscription once more.
 ${summary}
 
-Click the current subscription on the profiles page again, wait a few seconds, then double-click Verify-Setup.command."
+Click the current subscription on the profiles page again, wait a few seconds, then run Verify-Setup.command."
     return 1
   fi
 
-  # Recheck the extension after the exit IP succeeds, so a missing extension is never reported as full success
   check_chrome_extension "$ACCOUNT_DIR" "$ACCOUNT_EXT" || true
   if [ "$EXT_OK" != "1" ]; then
-    notify "⚠️ One more step" "The Clash side already passed (port ${ACCOUNT_PORT} is listening, exit ${EXIT_IP}${EXIT_GEO:+, ${EXIT_GEO}}), but the extension is not ready: ${EXT_MSG}
+    notify "⚠️ One more step" "The Clash side already passed (port ${ACCOUNT_PORT} is listening, exit ${EXIT_IP}${EXIT_GEO:+, ${EXIT_GEO}}), but the v2 Guard extension is not loaded yet: ${EXT_MSG}
 
-In this Chrome profile, open chrome://extensions, turn on Developer mode, click Load unpacked, and select this folder:
+In this Chrome profile, open chrome://extensions, turn on Developer mode, click Load unpacked, and select:
 ${ACCOUNT_EXT}
 
-That folder is open in Finder. After you load and enable the extension, double-click Verify-Setup.command.
+That folder is open in Finder. After loading and enabling the extension, run Verify-Setup.command.
 ${summary}"
     open_extension_folder "$ACCOUNT_EXT"
     return 1
@@ -1087,11 +988,11 @@ ${summary}"
 
   notify "✅ Setup complete" "Setup is complete.
 Email: ${ACCOUNT_EMAIL:-(no signed-in email)}
-Profile name: ${ACCOUNT_NAME}
+Profile name: ${ACCOUNT_NAME} (${ACCOUNT_DIR})
 Node: ${ACCOUNT_NODE}
 Port: 127.0.0.1:${ACCOUNT_PORT}
 Exit IP: ${EXIT_IP}${EXIT_GEO:+ (${EXIT_GEO})}
-Extension: loaded and enabled in this Chrome profile."
+Extension: v2.0 Isolation Guard loaded & enabled (Fail-Closed + WebRTC Shield active)."
   return 0
 }
 
@@ -1108,19 +1009,17 @@ account_enable() {
   need_macos
   need_tools
   local account_id="$1"
-  local port name directory ext_dir
-  [ -f "$(account_meta_path "$account_id")" ] || die "No configuration was found for account $account_id. Run the one-click installer first."
+  local port name ext_dir
+  [ -f "$(account_meta_path "$account_id")" ] || die "No configuration was found for profile $account_id. Run the installer first."
   port="$(load_meta_field "$account_id" port)"
   name="$(load_meta_field "$account_id" chrome_profile_name)"
-  directory="$(load_meta_field "$account_id" chrome_profile_dir)"
   ext_dir="$(account_ext_dir "$account_id")"
   local bak
   bak="$(backup_script)"
   info "Backed up Script.js to $bak"
-  # Re-read subscriptions and apply renames before enabling, so a stale node name is not used
   refresh_nodes_now >/dev/null || true
   port="$(load_meta_field "$account_id" port)"
-  write_extension "$ext_dir" "$(load_meta_field "$account_id" extension_name)" "$port" proxy
+  write_extension "$ext_dir" "$(load_meta_field "$account_id" extension_name)" "$port" proxy "$account_id"
   apply_block "$account_id"
   if skip_interactive; then
     echo "Wrote the enable configuration for ${name} (test/non-interactive mode; not checking the port or opening Chrome)."
@@ -1134,19 +1033,16 @@ account_disable() {
   need_macos
   need_tools
   local account_id="$1"
-  local port name directory ext_dir
-  [ -f "$(account_meta_path "$account_id")" ] || die "No configuration was found for account $account_id."
+  local port name ext_dir
+  [ -f "$(account_meta_path "$account_id")" ] || die "No configuration was found for profile $account_id."
   port="$(load_meta_field "$account_id" port)"
   name="$(load_meta_field "$account_id" chrome_profile_name)"
-  directory="$(load_meta_field "$account_id" chrome_profile_dir)"
   ext_dir="$(account_ext_dir "$account_id")"
   local bak
   bak="$(backup_script)"
   info "Backed up Script.js to $bak"
   remove_block "$account_id"
-  # Switch the extension to the system proxy (this profile returns to default networking). Other accounts' extension files are not touched.
-  # If the extension has not refreshed yet, PAC still falls back to DIRECT once the dedicated port is down, so the browser will not lose connectivity.
-  write_extension "$ext_dir" "$(load_meta_field "$account_id" extension_name)" "$port" direct
+  write_extension "$ext_dir" "$(load_meta_field "$account_id" extension_name)" "$port" direct "$account_id"
   if skip_interactive; then
     echo "Removed the marker block for ${name} (test/non-interactive mode; not checking the port)."
     return 0
@@ -1154,9 +1050,9 @@ account_disable() {
   prompt_reload off "$name" "$port"
   if wait_for_port "$port" down 50; then
     echo "Port $port has stopped listening."
-    notify "Restored defaults" "The dedicated port for ${name} is closed. This browser is back on default networking and will not lose connectivity. Only this account was changed; dedicated setups for other Chrome accounts were left alone."
+    notify "Restored defaults" "The dedicated port for ${name} is closed. Reload the extension (or restart this Chrome window) to return to default system routing. Other Chrome profiles were left untouched."
   else
-    notify "One more step" "This account's marker block has been removed, but port ${port} may still be listening. Click the current subscription on the Clash Verge profiles page once more."
+    notify "One more step" "This profile's marker block has been removed, but port ${port} may still be listening. Click the current subscription on the Clash Verge profiles page once more."
   fi
 }
 
@@ -1164,12 +1060,9 @@ prompt_reload() {
   local action="$1" name="$2" port="$3"
   local msg
   if [ "$action" = on ]; then
-    msg="On the Clash Verge profiles page, click the subscription you are currently using (do not restart Clash). Then come back here and click OK; the script will check port ${port}.
-This only applies to the Chrome account ${name}.
-If this is the first time, or you just disabled the setup: in this profile, open chrome://extensions, turn on Developer mode, and load the unpacked extension (or click Reload). The extension path is the chrome-extension folder in this account directory."
+    msg="On the Clash Verge profiles page, click the subscription you are currently using (do not restart Clash). Then come back here and click OK; the script will check port ${port} for ${name}."
   else
-    msg="On the Clash Verge profiles page, click the subscription you are currently using (do not restart Clash) so the dedicated port ${port} for ${name} is taken down. Then come back here and click OK.
-This browser will return to default networking and will not lose connectivity. Other accounts are not affected."
+    msg="On the Clash Verge profiles page, click the subscription you are currently using (do not restart Clash) so the dedicated port ${port} for ${name} is closed. Then come back here and click OK."
   fi
   notify "One more step: click the current subscription" "$msg"
 }
@@ -1178,12 +1071,11 @@ install_account() {
   local profile_name="$1" node_name="$2" sub_name="$3" preferred_port="${4:-}"
   need_macos
   need_tools
-  [ -f "$SCRIPT_LIVE" ] || die "$SCRIPT_LIVE not found"
-  [ -n "$profile_name" ] || die "A Chrome account is required (provide the Gmail address, or a profile directory name if it is not signed in)"
+  [ -f "$SCRIPT_LIVE" ] || die "$SCRIPT_LIVE not found. Confirm Clash Verge Rev has been launched at least once."
+  [ -n "$profile_name" ] || die "A Chrome profile is required (provide the Gmail address, or --profile-dir)"
   [ -n "$node_name" ] || die "Node name is required"
   [ -n "$sub_name" ] || die "Subscription name is required"
 
-  # Re-read the latest subscriptions: update renamed configured accounts, and map a typed old node name to the new name
   refresh_nodes_now >/dev/null || true
   local mapped
   set +e
@@ -1196,7 +1088,6 @@ install_account() {
   fi
 
   local resolved dir name email
-  # If the caller already confirmed and passed dir\tname\temail, use that; otherwise resolve again.
   if [[ "$profile_name" == *$'\t'* ]]; then
     resolved="$profile_name"
   else
@@ -1208,47 +1099,39 @@ install_account() {
   [ -n "$dir" ] || die "Could not determine the Chrome profile directory."
   [ -d "$CHROME_USER_DATA/$dir" ] || die "Chrome profile directory does not exist: $dir"
 
-  if [ "$name" = "hpcJoey" ] || [ "$dir" = "Profile 9" ]; then
-    if [ "${TOOLKIT_ALLOW_HPCJOEY:-}" != "1" ]; then
-      die "hpcJoey (${dir}${email:+, }$email) already has a working setup in a separate folder. This toolkit will not change it by default. To configure a different account, use a different Gmail address. To let this toolkit take over that setup, set TOOLKIT_ALLOW_HPCJOEY=1 and run again."
-    fi
-  fi
-
   local matches match_n uid sname file flag chosen_file
   matches="$(mktemp)"
   resolve_subscription "$sub_name" > "$matches" || true
   match_n="$(wc -l < "$matches" | tr -d ' ')"
-  [ "$match_n" != "0" ] || { rm -f "$matches"; die "No subscription named "${sub_name}" was found. Use the exact name shown on the Clash Verge profiles page."; }
+  [ "$match_n" != "0" ] || { rm -f "$matches"; die "No subscription named \"${sub_name}\" was found. Use the exact name shown on the Clash Verge profiles page."; }
 
   if [ "$match_n" != "1" ]; then
-    # Duplicate subscription names: use the file that actually contains this node
     local found=0 uid_keep="" sname_keep=""
     while IFS=$'\t' read -r uid sname file flag; do
       local fpath="$CLASH_PROFILES/$file"
       [ -f "$fpath" ] || continue
       if "$PYTHON" "$LIB/extract_node.py" --file "$fpath" --list-names 2>/dev/null | grep -Fxq "$node_name"; then
-        printf '%s\t%s\t%s\t%s\n' "$uid" "$sname" "$file" "$flag"
         found=$((found+1))
         chosen_file="$file"
         uid_keep="$uid"
         sname_keep="$sname"
       fi
-    done < "$matches" > "${matches}.ok"
+    done < "$matches"
     if [ "${found:-0}" = "1" ]; then
       uid="$uid_keep"
       sname="$sname_keep"
       file="$chosen_file"
     elif [ "${found:-0}" = "0" ]; then
-      rm -f "$matches" "${matches}.ok"
-      die "Several subscriptions share the name "${sub_name}", but none of them contain this node name. Check the full node name."
+      rm -f "$matches"
+      die "Several subscriptions share the name \"${sub_name}\", but none of them contain this node name."
     else
-      rm -f "$matches" "${matches}.ok"
-      die "Several subscriptions named "${sub_name}" contain this node. Set SUBSCRIPTION_NAME to that subscription's uid (run internal/list-subscriptions.sh to see uids)."
+      rm -f "$matches"
+      die "Several subscriptions named \"${sub_name}\" contain this node. Pass the subscription uid instead (run internal/list-subscriptions.sh)."
     fi
   else
     IFS=$'\t' read -r uid sname file flag < "$matches"
   fi
-  rm -f "$matches" "${matches}.ok"
+  rm -f "$matches"
 
   local fpath="$CLASH_PROFILES/$file"
   [ -f "$fpath" ] || die "Subscription file does not exist: $file"
@@ -1257,7 +1140,7 @@ install_account() {
   account_id="$(sanitize_id "$dir" "$name")"
   if [ -f "$(account_meta_path "$account_id")" ] && [ "${TOOLKIT_OVERWRITE:-}" != "1" ]; then
     if [ "${TOOLKIT_NONINTERACTIVE:-}" = "1" ]; then
-      die "Account id "${account_id}" already exists. To overwrite, pass --overwrite."
+      die "Profile id \"${account_id}\" already exists. To overwrite, pass --overwrite."
     fi
     local ans
     ans="$(ask_text "Existing setup" "A dedicated node is already configured for ${name} (id: ${account_id}). Type overwrite to update it with the new node details, or cancel." "")" || die "Cancelled"
@@ -1273,7 +1156,7 @@ install_account() {
   local proxy_json="$work/proxy.json"
   if ! "$PYTHON" "$LIB/extract_node.py" --file "$fpath" --name "$node_name" --output "$proxy_json"; then
     rm -rf "$work"
-    die "Could not copy node "${node_name}" from subscription "${sname}". Check the exact full name, including emoji and spaces."
+    die "Could not copy node \"${node_name}\" from subscription \"${sname}\". Check the exact full name."
   fi
 
   local dest="$ACCOUNTS/$account_id"
@@ -1283,7 +1166,7 @@ install_account() {
   chmod 700 "$dest" "$inner"
   local fixed_name="${name}-dedicated"
   local listener="chrome-dedicated-${account_id}"
-  local ext_name="${name} dedicated proxy (127.0.0.1:${port})"
+  local ext_name="IP Guard · ${name} (:${port})"
   local comment="profile=${name} dir=${dir} email=${email} sub=${sname} node=${node_name}  copied=$(date +%Y-%m-%d)"
 
   "$PYTHON" "$LIB/script_edit.py" build-block \
@@ -1313,12 +1196,13 @@ meta = {
   "listener": $(json_escape "$listener"),
   "port": int("$port"),
   "extension_name": $(json_escape "$ext_name"),
+  "extension_version": "2.0.0",
   "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
 }
 Path("$inner/meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 
-  write_extension "$dest/chrome-extension" "$ext_name" "$port" proxy
+  write_extension "$dest/chrome-extension" "$ext_name" "$port" proxy "$account_id"
   write_account_commands "$dest" "$account_id" "$TOOLKIT_ROOT"
 
   local bak
@@ -1331,16 +1215,15 @@ open -na "Google Chrome" --args --profile-directory=$(json_escape "$dir")
 CMD
   chmod +x "$inner/Open-This-Profile-in-Chrome.command"
 
-  info "Wrote the setup for ${name}:"
-  info "  Account folder: $dest"
-  info "  Dedicated port: 127.0.0.1:${port}"
+  info "Wrote v2.0 setup for ${name}:"
+  info "  Profile folder: $dest"
+  info "  Dedicated port: 127.0.0.1:${port} (Clash mixed SOCKS5 + HTTP)"
   info "  Fixed node name: ${fixed_name}"
   info "  Backup: $bak"
   info "  Enable: $dest/Enable.command"
   info "  Disable-Restore-Defaults: $dest/Disable-Restore-Defaults.command"
-  info "Script.js now includes this account's marker block, but you still need to click the current subscription on the Clash Verge profiles page before it takes effect."
-  info "The first time, open chrome://extensions in the ${name} Chrome profile, turn on Developer mode, and load the unpacked extension:"
-  info "  $dest/chrome-extension"
+  info "  MV3 Guard v2.0 Extension: $dest/chrome-extension (Fail-Closed + WebRTC Shield)"
+  info "Next: click the current subscription on the Clash Verge profiles page, then load $dest/chrome-extension at chrome://extensions in the ${name} Chrome window."
 
   if [ "${TOOLKIT_SKIP_PROMPT:-}" = "1" ]; then
     echo "Files written (test/non-interactive mode; not waiting for the port to listen)."

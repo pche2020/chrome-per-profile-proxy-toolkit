@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 accounts/*
 !accounts/.gitkeep
+accounts-v2*/
 backups/*
 !backups/.gitkeep
 !backups/README.md
@@ -12,6 +13,9 @@ internal/node-lists/*
 !internal/node-lists/.gitkeep
 **/block.js
 **/*.err
+*.bak
+dist/
+*.zip
 
 # Local review notes, not part of the public tree
 X_POST_DRAFT.md

@@ -15,7 +15,6 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
-# Reuse subscription listing and proxy extraction
 import extract_node as en
 import list_sources as ls
 
@@ -23,7 +22,6 @@ SECRET_KEY_RE = re.compile(
     r"(uuid|password|passwd|psk|token|secret|auth|private-?key|public-?key|short-?id|peer|alter-?id)",
     re.I,
 )
-INFO_OK = True  # extract_node already marks info nodes
 
 
 def log(msg: str) -> None:
@@ -47,8 +45,6 @@ def public_proxy(node: dict) -> dict[str, Any]:
         if k == "name":
             continue
         if isinstance(v, dict):
-            out[k] = public_proxy(v) if any(is_secret_key(x) for x in v) or True else v
-            # still strip secrets in nested dicts
             out[k] = {ik: iv for ik, iv in v.items() if not is_secret_key(str(ik))}
         else:
             out[k] = v
@@ -60,7 +56,6 @@ def fingerprint(node: dict) -> str:
     server = str(node.get("server") or "").strip().lower()
     port = str(node.get("port") or "").strip()
     base = f"{typ}|{server}|{port}"
-    # extra distinguisher when type+server+port collide: hash of remaining public fields
     extra = public_proxy(node)
     extra.pop("type", None)
     extra.pop("server", None)
@@ -102,7 +97,6 @@ def assert_no_secrets(obj: Any, path: str = "$") -> None:
         for i, v in enumerate(obj):
             assert_no_secrets(v, "%s[%d]" % (path, i))
     elif isinstance(obj, str):
-        # uuid-shaped values should not appear in snapshots
         if re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", obj):
             raise ValueError("snapshot contains uuid-like value at %s" % path)
 
@@ -195,7 +189,6 @@ def diff_nodes(old: list[dict], new: list[dict]) -> dict[str, list[dict]]:
     for fp, new_rows in new_by_fp.items():
         old_rows = old_by_fp.get(fp) or []
         if len(new_rows) != 1 or len(old_rows) != 1:
-            # fingerprint conflict: do not treat as rename
             continue
         core = new_rows[0].get("core") or ""
         if core and (len(new_by_core.get(core) or []) > 1 or len(old_by_core.get(core) or []) > 1):
@@ -230,7 +223,6 @@ def diff_nodes(old: list[dict], new: list[dict]) -> dict[str, list[dict]]:
             continue
         if name in old_by_name and (old_by_name[name][0].get("fp") == n.get("fp")):
             continue
-        # present now, not a rename target, and not an unchanged name+fp
         unchanged = False
         for prev in old_by_name.get(name, []):
             if prev.get("fp") == n.get("fp"):
@@ -286,8 +278,6 @@ def format_delta(diff: dict, *, show_all: bool = False, current: Optional[list[d
             lines.append("No previous snapshot yet. The current list will be saved; the next refresh will show only additions, removals, and renames.")
         else:
             lines.append("No nodes were added, removed, or renamed.")
-        if show_all and current:
-            pass
         return "\n".join(lines)
 
     if renamed:
@@ -331,7 +321,7 @@ def list_toolkit_accounts(accounts_dir: Path) -> list[dict]:
         out.append(
             {
                 "kind": "toolkit",
-                "id": d.get("id") or meta.parent.parent.name if meta.parent.name in ("internal", "内部") else meta.parent.name,
+                "id": d.get("id") or (meta.parent.parent.name if meta.parent.name in ("internal", "内部") else meta.parent.name),
                 "meta_path": str(meta),
                 "node_name": d.get("node_name") or "",
                 "subscription_name": d.get("subscription_name") or "",
@@ -347,62 +337,46 @@ def list_toolkit_accounts(accounts_dir: Path) -> list[dict]:
     return out
 
 
-def find_hpcjoey_record(script_text: str, hpcjoey_dir: Optional[Path]) -> Optional[dict]:
-    # Prefer a comment "node=..." inside the hpcJoey block
-    rec = {
-        "kind": "hpcjoey",
-        "id": "hpcjoey-jp",
-        "node_name": "",
-        "subscription_name": "",
-        "subscription_file": "",
-        "port": 17841,
-        "fixed_proxy_name": "hpcJoey-JP-固定",
-    }
-    m = re.search(r"node=([^\n]+)", script_text)
-    # narrow to hpcjoey blocks if possible
-    for pat in (
-        r"// >>> chrome-dedicated:hpcjoey-jp[\s\S]*?// <<< chrome-dedicated:hpcjoey-jp",
-        r"// >>> chrome-hpcjoey-jp[\s\S]*?// <<< chrome-hpcjoey-jp",
-    ):
-        block = re.search(pat, script_text)
-        if block:
-            bm = re.search(r"node=([^\n]+)", block.group(0))
-            if bm:
-                rec["node_name"] = bm.group(1).strip()
-            sm = re.search(r"sub=([^\s]+)", block.group(0))
-            if sm:
-                rec["subscription_name"] = sm.group(1).strip()
-            break
-    if not rec["node_name"] and m and "hpcJoey" in script_text:
-        # last resort: do not guess from a random node= of another account
-        rec["node_name"] = ""
-    if hpcjoey_dir:
-        rec["hpcjoey_dir"] = str(hpcjoey_dir)
-        for cand in (hpcjoey_dir / "internal" / "node-meta.json", hpcjoey_dir / "internal" / "meta.json", hpcjoey_dir / "内部" / "node-meta.json", hpcjoey_dir / "内部" / "meta.json"):
-            if cand.is_file():
-                try:
-                    d = json.loads(cand.read_text(encoding="utf-8"))
-                    rec["node_name"] = rec["node_name"] or d.get("node_name") or ""
-                    rec["subscription_name"] = rec["subscription_name"] or d.get("subscription_name") or ""
-                    rec["subscription_file"] = rec.get("subscription_file") or d.get("subscription_file") or ""
-                    rec["chrome_gmail"] = rec.get("chrome_gmail") or d.get("chrome_gmail") or ""
-                    rec["meta_path"] = str(cand)
-                    if isinstance(d.get("public"), dict):
-                        rec["public"] = d.get("public")
-                except Exception:
-                    pass
-    attach_fingerprint(rec, script_text, hpcjoey_dir)
-    if rec["node_name"] or rec.get("meta_path") or rec.get("fp"):
-        return rec
-    if "hpcJoey-JP-固定" in script_text or "chrome-hpcjoey-jp" in script_text or "chrome-dedicated:hpcjoey-jp" in script_text:
-        return rec
-    return None
+def find_untracked_script_records(script_text: str, known_ids: set[str]) -> list[dict]:
+    """Discover any marker blocks present in Script.js that have no sidecar meta.json."""
+    records = []
+    for m in re.finditer(r"// >>> chrome-dedicated:([A-Za-z0-9._-]+)\s*\n([\s\S]*?)// <<< chrome-dedicated:\1", script_text):
+        aid = m.group(1)
+        if aid in known_ids:
+            continue
+        chunk = m.group(0)
+        rec = {
+            "kind": "script-only",
+            "id": aid,
+            "node_name": "",
+            "subscription_name": "",
+            "subscription_file": "",
+            "port": None,
+            "fixed_proxy_name": "",
+        }
+        bm = re.search(r"node=([^\n]+?)(?:\s{2,}|\s+(?:copied|refreshed)=|\s*$)", chunk)
+        if bm:
+            rec["node_name"] = bm.group(1).strip()
+        pm = re.search(r"\bport:\s*(\d+)\s*,", chunk)
+        if pm:
+            rec["port"] = int(pm.group(1))
+        attach_fingerprint(rec, script_text)
+        records.append(rec)
+    return records
 
 
 def apply_meta_rename(meta_path: Path, new_name: str) -> None:
     data = json.loads(meta_path.read_text(encoding="utf-8"))
     data["node_name"] = new_name
     meta_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def account_inner_dir(account_dir: Path) -> Path:
+    for name in ("internal", "内部"):
+        cand = account_dir / name
+        if cand.is_dir():
+            return cand
+    return account_dir / "internal"
 
 
 def rebuild_toolkit_block(
@@ -413,7 +387,7 @@ def rebuild_toolkit_block(
     script_path: Path,
     lib_script_edit,
 ) -> None:
-    """Rebuild block.js (mode 600) and upsert only that account's marker in Script.js."""
+    """Rebuild block.js (mode 600) and upsert only that profile's marker in Script.js."""
     import script_edit as se
 
     account_id = acc["id"]
@@ -445,18 +419,12 @@ def rebuild_toolkit_block(
 
 
 def rename_in_script_comment(script_text: str, account_id: str, old_name: str, new_name: str) -> tuple[str, bool]:
-    """Replace node=old_name inside one account block only."""
+    """Replace node=old_name inside one profile block only."""
     import script_edit as se
 
     begin = se._block_begin(account_id)
     end = se._block_end(account_id)
     span = se._find_block_span(script_text, begin, end) if begin in script_text else None
-    if not span:
-        # legacy hpcJoey
-        if account_id in ("hpcjoey-jp", "hpcJoey", "hpcjoey"):
-            m = re.search(r"// >>> chrome-hpcjoey-jp[\s\S]*?// <<< chrome-hpcjoey-jp", script_text)
-            if m:
-                span = (m.start(), m.end())
     if not span:
         return script_text, False
     chunk = script_text[span[0] : span[1]]
@@ -465,7 +433,6 @@ def rename_in_script_comment(script_text: str, account_id: str, old_name: str, n
         return script_text[: span[0]] + new_chunk + script_text[span[1] :], new_chunk != chunk
     new_chunk, n = re.subn(r"(node=)[^\n]+", r"\1" + new_name, chunk, count=1)
     if n == 0:
-        # Older hpcJoey blocks may lack a node= comment; add one when a fingerprint rename is applied so later refreshes can match.
         lines = chunk.splitlines(keepends=True)
         if not lines:
             return script_text, False
@@ -475,7 +442,6 @@ def rename_in_script_comment(script_text: str, account_id: str, old_name: str, n
             first = first + "\n"
         new_chunk = first + "// node=%s\n" % new_name + "".join(rest)
     return script_text[: span[0]] + new_chunk + script_text[span[1] :], True
-
 
 
 def _extract_balanced_object(text: str, start_brace: int) -> Optional[str]:
@@ -510,43 +476,34 @@ def _extract_balanced_object(text: str, start_brace: int) -> Optional[str]:
 
 
 def parse_proxy_object_from_block(block: str) -> Optional[dict]:
-    """Parse the public JSON/JS object for a dedicated proxy. Returns None on failure. No secret logging."""
+    """Parse the JSON/JS object for a dedicated proxy. Returns None on failure. No secret logging."""
     if not block:
         return None
-    for marker in ("proxy:", "const HPCJOEY_JP_PROXY =", "HPCJOEY_JP_PROXY ="):
-        idx = block.find(marker)
-        if idx < 0:
-            continue
-        brace = block.find("{", idx)
-        raw = _extract_balanced_object(block, brace)
-        if not raw:
-            continue
-        try:
-            obj = json.loads(raw)
-        except json.JSONDecodeError:
-            return None
-        if isinstance(obj, dict):
-            return obj
-    return None
+    idx = block.find("proxy:")
+    if idx < 0:
+        return None
+    brace = block.find("{", idx)
+    raw = _extract_balanced_object(block, brace)
+    if not raw:
+        return None
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    return obj if isinstance(obj, dict) else None
 
 
-def attach_fingerprint(rec: dict, script_text: str, hpcjoey_dir: Optional[Path] = None) -> dict:
+def attach_fingerprint(rec: dict, script_text: str) -> dict:
     """Add fp/core from a live marker block or sidecar public fields. Never copies secret keys."""
     block = ""
-    if script_text:
-        for pat in (
-            r"// >>> chrome-dedicated:%s[\s\S]*?// <<< chrome-dedicated:%s" % (re.escape(str(rec.get("id") or "")), re.escape(str(rec.get("id") or ""))),
-            r"// >>> chrome-hpcjoey-jp[\s\S]*?// <<< chrome-hpcjoey-jp",
-        ):
-            if not rec.get("id") and "chrome-hpcjoey-jp" not in pat:
-                continue
-            m = re.search(pat, script_text)
-            if m:
-                block = m.group(0)
-                break
+    aid = str(rec.get("id") or "")
+    if script_text and aid:
+        pat = r"// >>> chrome-dedicated:%s[\s\S]*?// <<< chrome-dedicated:%s" % (re.escape(aid), re.escape(aid))
+        m = re.search(pat, script_text)
+        if m:
+            block = m.group(0)
     proxy = parse_proxy_object_from_block(block) if block else None
-    if proxy is None and rec.get("kind") != "hpcjoey":
-        # try block.js next to meta
+    if proxy is None:
         meta = rec.get("meta_path")
         if meta:
             bp = Path(meta).parent / "block.js"
@@ -555,18 +512,6 @@ def attach_fingerprint(rec: dict, script_text: str, hpcjoey_dir: Optional[Path] 
                     proxy = parse_proxy_object_from_block(bp.read_text(encoding="utf-8"))
                 except OSError:
                     proxy = None
-    if proxy is None and hpcjoey_dir:
-        for cand in (Path(hpcjoey_dir) / "internal" / "node-meta.json", Path(hpcjoey_dir) / "internal" / "meta.json", Path(hpcjoey_dir) / "内部" / "node-meta.json", Path(hpcjoey_dir) / "内部" / "meta.json"):
-            if not cand.is_file():
-                continue
-            try:
-                d = json.loads(cand.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            pub = d.get("public")
-            if isinstance(pub, dict) and pub.get("server"):
-                proxy = dict(pub)
-                break
     if rec.get("public") and isinstance(rec["public"], dict) and proxy is None:
         proxy = dict(rec["public"])
     if isinstance(proxy, dict) and proxy.get("server"):
@@ -575,13 +520,11 @@ def attach_fingerprint(rec: dict, script_text: str, hpcjoey_dir: Optional[Path] 
         rec["node_type"] = str(proxy.get("type") or "")
         rec["node_server"] = str(proxy.get("server") or "")
         rec["node_port"] = proxy.get("port") or ""
-        # Do not overwrite the dedicated listen port (acc["port"] is 17841/17868 etc., not the node's own port)
     return rec
 
 
 def enrich_accounts(accounts: list[dict], script_text: str) -> None:
     for acc in accounts:
-        # public fields in meta, if any
         mp = acc.get("meta_path")
         if mp:
             try:
@@ -595,7 +538,7 @@ def enrich_accounts(accounts: list[dict], script_text: str) -> None:
 
 
 def fingerprint_rename_for(acc: dict, current_nodes: list[dict]) -> Optional[dict]:
-    """If this account's fingerprint uniquely matches a current node with a different name, treat as rename."""
+    """If this profile's fingerprint uniquely matches a current node with a different name, treat as rename."""
     fp = acc.get("fp") or ""
     if not fp:
         return None
@@ -627,7 +570,6 @@ def list_missing_configured(
     *,
     accounts_dir: Path,
     script_path: Path,
-    hpcjoey_dir: Optional[Path],
     current: list[dict],
 ) -> list[dict]:
     """Configured accounts whose node is gone from every current subscription (not a same-fingerprint rename)."""
@@ -636,9 +578,8 @@ def list_missing_configured(
     script_text = script_path.read_text(encoding="utf-8") if script_path.is_file() else ""
     accounts = list_toolkit_accounts(accounts_dir)
     enrich_accounts(accounts, script_text)
-    hpc = find_hpcjoey_record(script_text, hpcjoey_dir) if (script_text or hpcjoey_dir) else None
-    if hpc:
-        accounts.append(hpc)
+    known = {a.get("id") for a in accounts if a.get("id")}
+    accounts.extend(find_untracked_script_records(script_text, known))
     missing: list[dict] = []
     for acc in accounts:
         name = acc.get("node_name") or ""
@@ -668,19 +609,17 @@ def apply_renames(
     accounts_dir: Path,
     script_path: Path,
     profiles_dir: Path,
-    hpcjoey_dir: Optional[Path],
     current: Optional[list[dict]] = None,
 ) -> list[dict]:
-    """Update configured accounts whose selected node was uniquely renamed. Returns applied list (no secrets)."""
+    """Update configured profiles whose selected node was uniquely renamed. Returns applied list (no secrets)."""
     applied = []
     rename_by_old = {r["old_name"]: r for r in (diff.get("renamed") or [])}
 
     accounts = list_toolkit_accounts(accounts_dir)
     script_text = script_path.read_text(encoding="utf-8") if script_path.is_file() else ""
     enrich_accounts(accounts, script_text)
-    hpc = find_hpcjoey_record(script_text, hpcjoey_dir) if (script_text or hpcjoey_dir) else None
-    if hpc:
-        accounts.append(hpc)
+    known = {a.get("id") for a in accounts if a.get("id")}
+    accounts.extend(find_untracked_script_records(script_text, known))
     current_nodes = [n for n in (current or []) if not n.get("info")]
 
     import script_edit as se
@@ -693,7 +632,6 @@ def apply_renames(
         if info is None:
             continue
         new_name = info["new_name"]
-        # load full proxy for toolkit rebuild
         full_proxy = None
         file_name = info.get("sub_file") or acc.get("subscription_file") or ""
         fpath = profiles_dir / file_name if file_name else None
@@ -708,6 +646,15 @@ def apply_renames(
         if acc.get("kind") == "toolkit" and acc.get("meta_path") and acc.get("port") and full_proxy is not None:
             apply_meta_rename(Path(acc["meta_path"]), new_name)
             rebuild_toolkit_block(accounts_dir, acc, info, full_proxy, script_path, se)
+            # Also update node label inside config.js if v2 extension exists
+            ext_cfg = Path(acc["meta_path"]).parent.parent / "chrome-extension" / "config.js"
+            if ext_cfg.is_file() and old_name:
+                try:
+                    ctext = ext_cfg.read_text(encoding="utf-8")
+                    if old_name in ctext:
+                        ext_cfg.write_text(ctext.replace(old_name, new_name), encoding="utf-8")
+                except OSError:
+                    pass
             applied.append(
                 {
                     "id": acc.get("id"),
@@ -719,11 +666,10 @@ def apply_renames(
                 }
             )
             continue
-        # hpcJoey or fallback: only surgical name replace inside that block + optional sidecar meta
         if not script_path.is_file():
             continue
         text = script_path.read_text(encoding="utf-8")
-        updated, changed = rename_in_script_comment(text, acc.get("id") or "hpcjoey-jp", old_name, new_name)
+        updated, changed = rename_in_script_comment(text, acc.get("id") or "profile", old_name, new_name)
         if changed:
             script_path.write_text(updated, encoding="utf-8")
         if acc.get("meta_path"):
@@ -731,7 +677,7 @@ def apply_renames(
         applied.append(
             {
                 "id": acc.get("id"),
-                "kind": acc.get("kind") or "hpcjoey",
+                "kind": acc.get("kind") or "script-only",
                 "old_name": old_name,
                 "new_name": new_name,
                 "email": acc.get("chrome_gmail") or "",
@@ -755,14 +701,6 @@ def _first_existing_dir(*candidates: Path) -> Path:
     return candidates[0]
 
 
-def account_inner_dir(account_dir: Path) -> Path:
-    for name in ("internal", "内部"):
-        cand = account_dir / name
-        if cand.is_dir():
-            return cand
-    return account_dir / "internal"
-
-
 def default_snapshot_path(toolkit_root: Path) -> Path:
     snap_dir = _first_existing_dir(
         toolkit_root / "internal" / "node-snapshots",
@@ -778,7 +716,6 @@ def run(
     toolkit_root: Path,
     clash_dir: Path,
     snapshot_path: Optional[Path] = None,
-    hpcjoey_dir: Optional[Path] = None,
     apply: bool = True,
     show_all: bool = False,
     write_snapshot: bool = True,
@@ -793,8 +730,6 @@ def run(
     first = not previous
     diff = diff_nodes(previous, current) if previous else {"added": current, "removed": [], "renamed": [], "unchanged": [], "conflicts": []}
     if first:
-        # First run should not dump a full "added" list as if it were a startling incremental add.
-        # Compare against the last saved snapshot and show only the delta. On the first run, explain and save.
         diff_for_display = {"added": [], "removed": [], "renamed": [], "unchanged": current, "conflicts": []}
         text = format_delta(diff_for_display, show_all=show_all, current=current if show_all else None)
         if not show_all:
@@ -811,7 +746,6 @@ def run(
             accounts_dir=toolkit_root / "accounts",
             script_path=script_path,
             profiles_dir=profiles_dir,
-            hpcjoey_dir=hpcjoey_dir,
             current=current,
         )
         script_updated = any(a.get("script_updated") for a in applied)
@@ -819,7 +753,6 @@ def run(
     missing = list_missing_configured(
         accounts_dir=toolkit_root / "accounts",
         script_path=script_path,
-        hpcjoey_dir=hpcjoey_dir,
         current=current,
     )
     if missing:
@@ -853,7 +786,6 @@ def main() -> int:
     ap.add_argument("--toolkit-root", required=True)
     ap.add_argument("--clash-dir", required=True)
     ap.add_argument("--snapshot")
-    ap.add_argument("--hpcjoey-dir")
     ap.add_argument("--no-apply", action="store_true")
     ap.add_argument("--show-all", action="store_true")
     ap.add_argument("--json", action="store_true")
@@ -885,7 +817,6 @@ def main() -> int:
             toolkit_root=Path(args.toolkit_root),
             clash_dir=Path(args.clash_dir),
             snapshot_path=Path(args.snapshot) if args.snapshot else None,
-            hpcjoey_dir=Path(args.hpcjoey_dir) if args.hpcjoey_dir else None,
             apply=not args.no_apply,
             show_all=args.show_all,
         )
@@ -894,11 +825,10 @@ def main() -> int:
         return 1
     if args.json:
         payload = dict(report)
-        # text stays, no secrets
         print(json.dumps({k: v for k, v in payload.items() if k != "text"}, ensure_ascii=False, indent=2))
     print(report["text"])
     if report.get("applied"):
-        print("Updated configured accounts after a rename:")
+        print("Updated configured profiles after a rename:")
         for a in report["applied"]:
             who = a.get("email") or a.get("id")
             print("  %s：%s  →  %s" % (who, a.get("old_name"), a.get("new_name")))
