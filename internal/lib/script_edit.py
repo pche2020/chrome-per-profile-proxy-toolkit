@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+from file_lock import atomic_write_text
+
 RUNTIME_BEGIN = "// === chrome-dedicated-runtime (managed by Chrome Per-Profile Proxy Toolkit; do not edit) ==="
 RUNTIME_END = "// === /chrome-dedicated-runtime ==="
 BLOCK_BEGIN_FMT = "// >>> chrome-dedicated:{id}"
@@ -286,7 +288,7 @@ def _load(path: Path) -> str:
 
 
 def _save(path: Path, text: str) -> None:
-    path.write_text(text, encoding="utf-8")
+    atomic_write_text(path, text)
 
 
 def cmd_ensure(path: Path) -> None:
@@ -327,11 +329,7 @@ def cmd_build_block(args: argparse.Namespace) -> None:
         comment=args.comment or "",
     )
     out = Path(args.output)
-    out.write_text(block, encoding="utf-8")
-    try:
-        out.chmod(0o600)
-    except OSError:
-        pass
+    atomic_write_text(out, block, mode=0o600)
 
 
 def main() -> int:

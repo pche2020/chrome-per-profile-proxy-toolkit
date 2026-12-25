@@ -1,9 +1,9 @@
 #!/bin/bash
 # One-click restore: close the dedicated listener for only the selected Chrome profile. Does not replace Script.js as a whole.
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
 if [ -f "$HERE/../GUIDE.md" ] || [ -d "$HERE/../accounts" ] || [ -f "$HERE/../setup.sh" ]; then
-  ROOT="$(cd "$HERE/.." && pwd)"
+  ROOT="$(cd "$HERE/.." && pwd -P)"
 else
   ROOT="$HERE"
 fi
@@ -15,20 +15,30 @@ else
   source "$ROOT/lib/toolkit.sh"
 fi
 
+ORIG_ARGS=("$@")
 TARGET_ID=""
+DRY_RUN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --account|--id) TARGET_ID="${2:-}"; shift 2 ;;
+    --dry-run) DRY_RUN=1; TOOLKIT_DRY_RUN=1; export TOOLKIT_DRY_RUN; shift ;;
     --noninteractive) TOOLKIT_NONINTERACTIVE=1; export TOOLKIT_NONINTERACTIVE; shift ;;
     --skip-prompt) TOOLKIT_SKIP_PROMPT=1; export TOOLKIT_SKIP_PROMPT; shift ;;
     --test-mode) TOOLKIT_TEST_MODE=1; TOOLKIT_SKIP_PROMPT=1; TOOLKIT_NONINTERACTIVE=1; export TOOLKIT_TEST_MODE TOOLKIT_SKIP_PROMPT TOOLKIT_NONINTERACTIVE; shift ;;
     -h|--help)
-      echo "Usage: double-click Restore-Selected-Account.command, or ./internal/restore-selected-account.sh [--account ACCOUNT_ID]"
+      echo "Usage: double-click Restore-Selected-Account.command, or ./internal/restore-selected-account.sh [--account ACCOUNT_ID] [--dry-run]"
       exit 0
       ;;
     *) die "Unknown argument: $1" ;;
   esac
 done
+
+need_macos
+need_tools
+
+if [ "$DRY_RUN" != "1" ] && [ "${TOOLKIT_LOCK_WRAPPED:-}" != "1" ] && [ "${TOOLKIT_LOCK_HELD_ROOT:-}" != "$TOOLKIT_ROOT" ]; then
+  exec "$PYTHON" "$LIB/file_lock.py" --toolkit-root "$TOOLKIT_ROOT" -- "$0" "${ORIG_ARGS[@]}"
+fi
 
 list_restore_targets() {
   "$PYTHON" - <<PY
@@ -50,7 +60,9 @@ for meta in metas:
         m = {}
     aid = m.get("id") or acc
     name = m.get("chrome_profile_name") or aid
-    print("%s\t%s" % (aid, name))
+    pdir = m.get("chrome_profile_dir") or ""
+    label = f"{name} ({pdir})" if pdir else name
+    print("%s\t%s" % (aid, label))
 PY
 }
 

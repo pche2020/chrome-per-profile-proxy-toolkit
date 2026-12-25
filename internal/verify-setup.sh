@@ -1,5 +1,5 @@
 #!/bin/bash
-# Read-only check that a configured profile works end-to-end: marker block, files, listening port, exit IP, and MV3 extension status.
+# Read-only check of a configured profile's local files, Script.js marker block, listening port, HTTPS exit IP, and MV3 extension status.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$HERE/../GUIDE.md" ] || [ -d "$HERE/../accounts" ] || [ -f "$HERE/../setup.sh" ]; then
@@ -19,11 +19,12 @@ TARGET_ID=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --account|--id) TARGET_ID="${2:-}"; shift 2 ;;
+    --no-network-check) TOOLKIT_NO_NETWORK_CHECK=1; export TOOLKIT_NO_NETWORK_CHECK; shift ;;
     --noninteractive) TOOLKIT_NONINTERACTIVE=1; export TOOLKIT_NONINTERACTIVE; shift ;;
     --skip-prompt) TOOLKIT_SKIP_PROMPT=1; export TOOLKIT_SKIP_PROMPT; shift ;;
     --test-mode) TOOLKIT_TEST_MODE=1; TOOLKIT_SKIP_PROMPT=1; TOOLKIT_NONINTERACTIVE=1; export TOOLKIT_TEST_MODE TOOLKIT_SKIP_PROMPT TOOLKIT_NONINTERACTIVE; shift ;;
     -h|--help)
-      echo "Usage: double-click Verify-Setup.command, or ./internal/verify-setup.sh [--account ACCOUNT_ID|EMAIL]"
+      echo "Usage: double-click Verify-Setup.command, or ./internal/verify-setup.sh [--account ACCOUNT_ID|EMAIL] [--no-network-check]"
       exit 0
       ;;
     *)

@@ -7,10 +7,13 @@ accounts-v2*/
 backups/*
 !backups/.gitkeep
 !backups/README.md
+state/*
+!state/.gitkeep
 internal/node-snapshots/*
 !internal/node-snapshots/.gitkeep
 internal/node-lists/*
 !internal/node-lists/.gitkeep
+.handoff_context/
 **/block.js
 **/*.err
 *.bak

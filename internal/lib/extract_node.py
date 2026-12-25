@@ -3,8 +3,9 @@
 """Extract a Clash proxy by exact name. Writes JSON. Never prints credentials.
 
 Parses Clash/mihomo YAML with a portable stdlib parser (block, flow, mixed,
-nested maps/lists, quotes, comments, any indent). If a system YAML engine
+nested maps/lists, quotes, comments, IPv6 scalars, any indent). If a system YAML engine
 is available (PyYAML, or ruby --disable-gems + Psych), it is tried first.
+Raises ValueError on corrupted or non-Clash files instead of silently returning empty.
 Also reads nodes from local proxy-providers cache files (paths only, never URLs).
 """
 from __future__ import annotations
@@ -48,13 +49,17 @@ def parse_scalar(raw: str) -> Any:
     low = s.lower()
     if low in ("true", "false"):
         return low == "true"
-    if (s.startswith("'") and s.endswith("'") and len(s) >= 2):
+    if s.startswith("'") and s.endswith("'") and len(s) >= 2:
         return s[1:-1].replace("''", "'")
     if s.startswith('"') and s.endswith('"') and len(s) >= 2:
         try:
             return json.loads(s)
         except json.JSONDecodeError:
             return bytes(s[1:-1], "utf-8").decode("unicode_escape")
+    if (s.startswith("'") and not (s.endswith("'") and len(s) >= 2)) or (
+        s.startswith('"') and not (s.endswith('"') and len(s) >= 2)
+    ):
+        raise ValueError("unterminated quoted scalar")
     if re.fullmatch(r"-?\d+", s):
         try:
             return int(s)
@@ -102,7 +107,6 @@ def _parse_quoted(s: str, i: int) -> tuple[str, int]:
             out.append(s[i])
             i += 1
         raise ValueError("unterminated single quote")
-    # double quote
     out = []
     while i < len(s):
         if s[i] == "\\":
@@ -145,7 +149,6 @@ def _parse_flow_plain(s: str, i: int) -> tuple[Any, int]:
         if ch == "#" and (i == start or s[i - 1] in " \t"):
             break
         if ch in "{[" and i != start:
-            # plain scalars shouldn't contain unquoted braces mid-value
             break
         i += 1
     return parse_scalar(s[start:i]), i
@@ -165,7 +168,10 @@ def _parse_flow_map(s: str, i: int) -> tuple[dict, int]:
             key, i = _parse_quoted(s, i)
         else:
             ks = i
-            while i < len(s) and s[i] not in ":{}[],\n#":
+            while i < len(s) and s[i] not in "{}[],\n#":
+                # In YAML flow maps, key ends at ':' followed by whitespace/delimiter (or standard key:value)
+                if s[i] == ":":
+                    break
                 i += 1
             key = s[ks:i].strip()
         i = _skip_ws_comment(s, i)
@@ -173,7 +179,7 @@ def _parse_flow_map(s: str, i: int) -> tuple[dict, int]:
             i += 1
             val, i = parse_flow(s, i)
         else:
-            val = None
+            raise ValueError("expected ':' after key in flow map")
         if key:
             out[key] = val
         i = _skip_ws_comment(s, i)
@@ -212,7 +218,7 @@ def parse_yaml_value(text: str) -> Any:
     if not s:
         return None
     if s[0] in "{[":
-        val, i = parse_flow(s, 0)
+        val, _ = parse_flow(s, 0)
         return val
     return parse_scalar(s)
 
@@ -221,7 +227,6 @@ def parse_yaml_value(text: str) -> Any:
 
 def _split_indent(line: str) -> tuple[int, str]:
     i = 0
-    # expand leading tabs as 2 spaces
     while i < len(line) and line[i] in " \t":
         i += 1
     width = 0
@@ -230,24 +235,39 @@ def _split_indent(line: str) -> tuple[int, str]:
     return width, line[i:]
 
 
+def _split_map_key_rest(content: str) -> Optional[tuple[str, str]]:
+    """Split 'key: rest' respecting quoted keys that may contain colons."""
+    s = content.strip()
+    if not s:
+        return None
+    if s[0] in ("'", '"'):
+        key, idx = _parse_quoted(s, 0)
+        idx = _skip_ws_comment(s, idx)
+        if idx >= len(s) or s[idx] != ":":
+            return None
+        return key, s[idx + 1 :].strip()
+    if ":" not in content:
+        return None
+    key, rest = content.split(":", 1)
+    return key.strip(), rest.strip()
+
+
 def parse_map_lines(lines: list[str]) -> dict:
     items: dict[str, Any] = {}
     i = 0
     n = len(lines)
     while i < n:
-        raw = lines[i].rstrip("\n")
+        raw = lines[i].rstrip("\n\r")
         if not raw.strip() or raw.lstrip().startswith("#"):
             i += 1
             continue
         ind, content = _split_indent(raw)
         if content.startswith("- "):
             raise ValueError("unexpected list item at mapping level")
-        if ":" not in content:
-            i += 1
-            continue
-        key, rest = content.split(":", 1)
-        key = key.strip()
-        rest = rest.strip()
+        pair = _split_map_key_rest(content)
+        if pair is None:
+            raise ValueError(f"invalid YAML mapping line: {content[:40]}")
+        key, rest = pair
         j = i + 1
         child: list[str] = []
         while j < n:
@@ -262,7 +282,6 @@ def parse_map_lines(lines: list[str]) -> dict:
             j += 1
         child_content = [ln for ln in child if ln.strip() and not ln.lstrip().startswith("#")]
         if rest.startswith("{") or rest.startswith("["):
-            # flow value, possibly continued on following lines
             blob = rest
             if child_content:
                 blob = rest + "\n" + "\n".join(child)
@@ -272,7 +291,7 @@ def parse_map_lines(lines: list[str]) -> dict:
                 items[key] = "" if rest else None
             else:
                 _, first = _split_indent(child_content[0])
-                if first.startswith("- ") or first.startswith("-{"):
+                if first.startswith("- ") or first.startswith("-{") or first == "-":
                     items[key] = parse_list_lines(child)
                 else:
                     items[key] = parse_map_lines(child)
@@ -287,14 +306,13 @@ def parse_list_lines(lines: list[str]) -> list:
     i = 0
     n = len(lines)
     while i < n:
-        raw = lines[i].rstrip("\n")
+        raw = lines[i].rstrip("\n\r")
         if not raw.strip() or raw.lstrip().startswith("#"):
             i += 1
             continue
         ind, content = _split_indent(raw)
         if not (content.startswith("- ") or content.startswith("-{") or content == "-"):
-            i += 1
-            continue
+            raise ValueError(f"invalid YAML sequence item: {content[:40]}")
         if content.startswith("-{"):
             first = content[1:]
         elif content == "-":
@@ -353,7 +371,6 @@ def extract_key_section(text: str, key: str) -> tuple[Optional[int], str, list[s
         child: list[str] = []
         for later in lines[idx + 1 :]:
             if not later.strip() or later.lstrip().startswith("#"):
-                # keep comments inside the section only if already started, or blank in block
                 if child or later.strip().startswith("#"):
                     child.append(later)
                 continue
@@ -384,12 +401,19 @@ def parse_section_value(rest: str, child: list[str]) -> Any:
 
 
 def parse_clash_document(text: str) -> dict[str, Any]:
-    """Parse only the keys we need from a Clash YAML document."""
+    """Parse only the keys we need from a Clash YAML document.
+
+    Raises ValueError if non-empty input is HTML/garbage or invalid Clash YAML.
+    """
     out: dict[str, Any] = {}
     stripped = text.lstrip("\ufeff")
-    # Provider cache files may be a bare list
-    first = next((ln for ln in stripped.splitlines() if ln.strip() and not ln.lstrip().startswith("#")), "")
-    _, first_content = _split_indent(first) if first else (0, "")
+    meaningful = [ln for ln in stripped.splitlines() if ln.strip() and not ln.lstrip().startswith("#") and ln.strip() not in ("---", "...")]
+    if not meaningful:
+        return out
+    first = meaningful[0]
+    if first.lstrip().startswith("<"):
+        raise ValueError("Invalid Clash YAML: appears to be HTML/XML rather than YAML")
+    _, first_content = _split_indent(first)
     if first_content.startswith("- ") or first_content.startswith("-{") or first_content.startswith("["):
         if first_content.startswith("["):
             out["proxies"] = parse_yaml_value(stripped)
@@ -401,6 +425,14 @@ def parse_clash_document(text: str) -> dict[str, Any]:
         if indent is None:
             continue
         out[key] = parse_section_value(rest, child)
+    if not out:
+        # Check if it's at least valid Clash top-level keys (like rules/proxy-groups only), else reject garbage
+        has_clash_key = any(
+            re.match(r"^(port|mixed-port|socks-port|mode|log-level|allow-lan|dns|rules|proxy-groups)\s*:", ln.strip())
+            for ln in meaningful
+        )
+        if not has_clash_key:
+            raise ValueError("Invalid or corrupted Clash subscription YAML (no proxies or Clash keys found)")
     return out
 
 
@@ -429,17 +461,25 @@ def _find_ruby() -> Optional[str]:
 _RUBY_HELPER = r"""
 require 'yaml'
 require 'json'
+raw = STDIN.read
 begin
-  doc = YAML.load(STDIN.read)
-rescue
+  doc = YAML.safe_load(raw, permitted_classes: [Symbol, Time, Date], aliases: true)
+rescue ArgumentError
   begin
-    doc = YAML.safe_load(STDIN.read, [], [], true)
+    doc = YAML.safe_load(raw, [], [], true)
   rescue
     STDERR.puts 'ruby_yaml_failed'
     exit 2
   end
+rescue
+  STDERR.puts 'ruby_yaml_failed'
+  exit 2
 end
-result = { 'proxies' => nil, 'proxy-providers' => nil }
+if doc.is_a?(String)
+  STDERR.puts 'ruby_yaml_scalar_not_clash'
+  exit 2
+end
+result = { 'proxies' => nil, 'proxy-providers' => nil, '_valid_doc' => (doc.is_a?(Hash) || doc.is_a?(Array) || doc.nil?) }
 if doc.is_a?(Array)
   result['proxies'] = doc
 elsif doc.is_a?(Hash)
@@ -453,6 +493,7 @@ elsif doc.is_a?(Hash)
     end
     result['proxy-providers'] = slim
   end
+  result['_has_keys'] = !doc.empty?
 end
 STDOUT.write(JSON.generate(result))
 """
@@ -463,13 +504,16 @@ def load_with_pyyaml(text: str) -> Optional[dict]:
         import yaml  # type: ignore
     except Exception:
         return None
-    try:
-        doc = yaml.safe_load(text)
-    except Exception:
-        return None
+    doc = yaml.safe_load(text)
+    if doc is None:
+        return {}
+    if isinstance(doc, str):
+        raise ValueError("Invalid Clash YAML: parsed as bare string scalar")
     if isinstance(doc, list):
         return {"proxies": doc}
     if isinstance(doc, dict):
+        if text.strip().lstrip().startswith("<"):
+            raise ValueError("Invalid Clash YAML: HTML content")
         slim: dict[str, Any] = {}
         if "proxies" in doc:
             slim["proxies"] = doc.get("proxies")
@@ -480,14 +524,18 @@ def load_with_pyyaml(text: str) -> Optional[dict]:
                 for k, v in pp.items()
                 if isinstance(v, dict)
             }
+        if not slim and not any(k in doc for k in ("port", "mixed-port", "socks-port", "mode", "dns", "rules", "proxy-groups")):
+            raise ValueError("Invalid Clash subscription YAML: missing proxies/proxy-providers")
         return slim
-    return None
+    raise ValueError("Invalid Clash YAML root type")
 
 
 def load_with_ruby(text: str) -> Optional[dict]:
     ruby = _find_ruby()
     if not ruby:
         return None
+    if text.lstrip("\ufeff").lstrip().startswith("<"):
+        raise ValueError("Invalid Clash YAML: HTML content")
     try:
         proc = subprocess.run(
             [ruby, "--disable-gems", "-e", _RUBY_HELPER],
@@ -501,29 +549,40 @@ def load_with_ruby(text: str) -> Optional[dict]:
     if proc.returncode != 0 or not proc.stdout:
         return None
     try:
-        return json.loads(proc.stdout.decode("utf-8"))
+        parsed = json.loads(proc.stdout.decode("utf-8"))
     except json.JSONDecodeError:
         return None
+    if not parsed.get("_valid_doc"):
+        raise ValueError("Invalid Clash YAML root type")
+    slim: dict[str, Any] = {}
+    if parsed.get("proxies") is not None:
+        slim["proxies"] = parsed["proxies"]
+    if parsed.get("proxy-providers") is not None:
+        slim["proxy-providers"] = parsed["proxy-providers"]
+    if not slim and parsed.get("_has_keys"):
+        # Verify with stdlib check whether known Clash keys exist
+        return parse_clash_document(text)
+    return slim
 
 
 def load_clash_yaml(text: str) -> dict[str, Any]:
-    """Prefer a system YAML engine, always fall back to the stdlib parser."""
+    """Prefer a system YAML engine; raise ValueError if the YAML is malformed."""
     prefer = os.environ.get("CLASH_YAML_ENGINE", "auto")
-    errors: list[str] = []
     if prefer in ("auto", "pyyaml"):
-        got = load_with_pyyaml(text)
-        if got is not None:
-            return got
-        if prefer == "pyyaml":
-            errors.append("pyyaml")
+        try:
+            got = load_with_pyyaml(text)
+            if got is not None:
+                return got
+        except ValueError:
+            raise
+        except Exception as exc:
+            # PyYAML is installed and explicitly rejected the syntax -> raise!
+            if "yaml" in sys.modules:
+                raise ValueError(f"Malformed YAML: {type(exc).__name__}") from exc
     if prefer in ("auto", "ruby"):
         got = load_with_ruby(text)
         if got is not None:
             return got
-        if prefer == "ruby":
-            errors.append("ruby")
-    if prefer == "stdlib" or prefer == "auto" or errors:
-        return parse_clash_document(text)
     return parse_clash_document(text)
 
 
