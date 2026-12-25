@@ -1,7 +1,7 @@
 # Chrome Per-Profile Proxy Toolkit · v2.0.1
 
 <p align="center">
-  <img src="assets/banner.png" alt="Chrome Per-Profile Proxy Toolkit v2.0 Architecture" width="100%" />
+  <img src="assets/banner.png" alt="Chrome Per-Profile Proxy Toolkit v2.0.1 Architecture" width="100%" />
 </p>
 
 <p align="center">
