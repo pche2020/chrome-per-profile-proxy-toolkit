@@ -1,5 +1,5 @@
 #!/bin/bash
-# Chrome Per-Profile Proxy Toolkit v2.0 — Interactive Terminal CLI & Wizard
+# Chrome Per-Profile Proxy Toolkit v2.0.1 — Interactive Terminal CLI & Wizard
 # Pick Chrome profile, Clash Verge subscription, and outbound node by number (with keyword filtering).
 set -euo pipefail
 
@@ -18,22 +18,29 @@ RESET="$(printf '\033[0m')"
 banner() {
   echo ""
   echo "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-  echo "${BOLD}  Chrome Per-Profile Proxy Toolkit v2.0${RESET} ${DIM}(macOS · Clash Verge Rev)${RESET}"
-  echo "  ${DIM}Dedicated Local Port · Fail-Closed Kill-Switch · WebRTC Shield${RESET}"
+  echo "${BOLD}  Chrome Per-Profile Proxy Toolkit v2.0.1${RESET} ${DIM}(macOS · Clash Verge Rev)${RESET}"
+  echo "  ${DIM}Dedicated Local Port · Control-Loss Guard · Fail-Closed · WebRTC Shield${RESET}"
   echo "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 }
 
 usage() {
   cat <<'EOF'
 Usage:
-  ./setup.sh                  # Interactive setup wizard (pick profile & node by number)
-  ./setup.sh status           # List all configured Chrome profiles & dedicated ports
-  ./setup.sh verify [ID]      # Verify listening port, exit IP, and MV3 extension status
-  ./setup.sh refresh          # Re-read subscriptions & auto-sync renamed nodes
-  ./setup.sh restore [ID]     # Unbind one Chrome profile and restore system routing
-  ./setup.sh self-check       # Run offline unit tests & security checks
+  ./setup.sh [--dry-run]            # Interactive setup wizard (pick profile & node by number)
+  ./setup.sh status                 # Aligned status table of configured profiles, ports & extensions
+  ./setup.sh doctor                 # Full read-only diagnostic (conflicts, expiry, orphan blocks, syntax)
+  ./setup.sh verify [ID]            # Verify listening port, HTTPS exit IP, and MV3 extension status
+  ./setup.sh refresh [--dry-run]    # Re-read subscriptions & sync renamed nodes within each subscription
+  ./setup.sh restore [ID] [--dry-run] # Unbind one Chrome profile and restore system routing
+  ./setup.sh self-check             # Run offline unit & regression tests (never touches live files)
 EOF
 }
+
+DRY_RUN_FLAG=0
+if [ "${1:-}" = "--dry-run" ]; then
+  DRY_RUN_FLAG=1
+  shift
+fi
 
 cmd="${1:-wizard}"
 case "$cmd" in
@@ -44,26 +51,51 @@ case "$cmd" in
   status|list)
     exec "$ROOT/internal/list-accounts.sh"
     ;;
+  doctor|check)
+    shift || true
+    exec "$ROOT/internal/doctor.sh" "$@"
+    ;;
   verify)
     shift || true
     exec "$ROOT/internal/verify-setup.sh" --noninteractive "$@"
     ;;
   refresh)
     shift || true
+    if [ "$DRY_RUN_FLAG" = "1" ]; then
+      exec "$ROOT/internal/refresh-nodes.sh" --noninteractive --dry-run "$@"
+    fi
     exec "$ROOT/internal/refresh-nodes.sh" --noninteractive "$@"
     ;;
   restore)
     shift || true
-    if [ "$#" -gt 0 ]; then
-      exec "$ROOT/internal/restore-selected-account.sh" --account "$1" --noninteractive
+    extra_args=()
+    for a in "$@"; do
+      if [ "$a" = "--dry-run" ]; then
+        DRY_RUN_FLAG=1
+      else
+        extra_args+=("$a")
+      fi
+    done
+    dr_arg=()
+    [ "$DRY_RUN_FLAG" = "1" ] && dr_arg=(--dry-run)
+    if [ "${#extra_args[@]}" -gt 0 ]; then
+      exec "$ROOT/internal/restore-selected-account.sh" --account "${extra_args[0]}" --noninteractive "${dr_arg[@]}"
     else
-      exec "$ROOT/internal/restore-selected-account.sh"
+      exec "$ROOT/internal/restore-selected-account.sh" "${dr_arg[@]}"
     fi
     ;;
   self-check|test)
     exec "$ROOT/internal/self-check.sh"
     ;;
+  release-check)
+    shift || true
+    exec "$ROOT/internal/release-check.sh" "$@"
+    ;;
   wizard|install)
+    shift || true
+    for a in "$@"; do
+      [ "$a" = "--dry-run" ] && DRY_RUN_FLAG=1
+    done
     ;;
   *)
     die "Unknown subcommand: $cmd (run ./setup.sh --help)"
@@ -106,6 +138,22 @@ P_DIR="$(printf '%s' "$SELECTED_PROF" | cut -f1)"
 P_NAME="$(printf '%s' "$SELECTED_PROF" | cut -f2)"
 P_EMAIL="$(printf '%s' "$SELECTED_PROF" | cut -f3)"
 echo "${GREEN}✓ Target profile:${RESET} ${P_NAME} (${P_DIR}${P_EMAIL:+, $P_EMAIL})"
+
+ACCOUNT_ID="$(resolve_account_id "$P_DIR" "$P_NAME")"
+ALLOW_OVERWRITE=0
+if [ -f "$(account_meta_path "$ACCOUNT_ID")" ]; then
+  PREV_NODE="$(load_meta_field "$ACCOUNT_ID" node_name)"
+  PREV_PORT="$(load_meta_field "$ACCOUNT_ID" port)"
+  PREV_SUB="$(load_meta_field "$ACCOUNT_ID" subscription_name)"
+  echo "${YELLOW}ℹ Existing binding found for ${P_DIR} (id=${ACCOUNT_ID}):${RESET} port 127.0.0.1:${PREV_PORT} → ${PREV_NODE} (${PREV_SUB})"
+  if [ "$DRY_RUN_FLAG" != "1" ]; then
+    read -r -p "Update/overwrite this profile's dedicated binding? [y/N]: " ow_ans
+    case "$(printf '%s' "${ow_ans:-N}" | tr '[:upper:]' '[:lower:]')" in
+      y|yes) ALLOW_OVERWRITE=1 ;;
+      *) die "Cancelled without modifying existing binding for ${P_DIR}." ;;
+    esac
+  fi
+fi
 
 # 2. Select Clash Verge Subscription
 echo ""
@@ -193,7 +241,6 @@ rm -f "$ALL_NODES" "$FILTERED_NODES"
 echo "${GREEN}✓ Outbound node:${RESET} ${NODE_NAME}"
 
 # 4. Dedicated Local Port & Install
-ACCOUNT_ID="$(sanitize_id "$P_DIR" "$P_NAME")"
 SUGGESTED_PORT="$(next_free_port "$ACCOUNT_ID")"
 if [ -f "$(account_meta_path "$ACCOUNT_ID")" ]; then
   EXISTING_PORT="$(load_meta_field "$ACCOUNT_ID" port)"
@@ -201,21 +248,29 @@ if [ -f "$(account_meta_path "$ACCOUNT_ID")" ]; then
 fi
 
 echo ""
-echo "${CYAN}${BOLD}[Step 4/4] Assign Dedicated Local Port & Generate v2.0 Isolation Guard${RESET}"
+echo "${CYAN}${BOLD}[Step 4/4] Assign Dedicated Local Port & Generate v2.0.1 Isolation Guard${RESET}"
 read -r -p "Dedicated local port in 17801–17999 [Enter for ${SUGGESTED_PORT}]: " custom_port
 FINAL_PORT="${custom_port:-$SUGGESTED_PORT}"
 
 echo ""
-TOOLKIT_NONINTERACTIVE=1 TOOLKIT_SKIP_PROMPT=1 TOOLKIT_YES=1 TOOLKIT_OVERWRITE=1 \
-  "$ROOT/internal/install-account.sh" \
-    --profile-dir "$P_DIR" \
-    --subscription "$S_UID" \
-    --node "$NODE_NAME" \
-    --port "$FINAL_PORT" \
-    --noninteractive \
-    --skip-prompt \
-    --yes \
-    --overwrite
+INSTALL_FLAGS=(
+  --profile-dir "$P_DIR"
+  --subscription "$S_UID"
+  --node "$NODE_NAME"
+  --port "$FINAL_PORT"
+  --noninteractive
+  --skip-prompt
+  --yes
+)
+[ "$ALLOW_OVERWRITE" = "1" ] && INSTALL_FLAGS+=(--overwrite)
+[ "$DRY_RUN_FLAG" = "1" ] && INSTALL_FLAGS+=(--dry-run)
+
+TOOLKIT_NONINTERACTIVE=1 TOOLKIT_SKIP_PROMPT=1 TOOLKIT_YES=1 \
+  "$ROOT/internal/install-account.sh" "${INSTALL_FLAGS[@]}"
+
+if [ "$DRY_RUN_FLAG" = "1" ]; then
+  exit 0
+fi
 
 EXT_PATH="$ACCOUNTS/$ACCOUNT_ID/chrome-extension"
 if command -v pbcopy >/dev/null 2>&1; then
@@ -224,7 +279,7 @@ fi
 
 echo ""
 echo "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-echo "${GREEN}${BOLD}✓ Local listener & MV3 Guard v2.0 files generated!${RESET}"
+echo "${GREEN}${BOLD}✓ Local listener & MV3 Guard v2.0.1 files generated!${RESET}"
 echo "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 echo "Complete these 2 quick UI clicks to activate:"
 echo "  ${BOLD}1.${RESET} In ${BOLD}Clash Verge → Profiles (订阅)${RESET}, click your current active subscription card once"

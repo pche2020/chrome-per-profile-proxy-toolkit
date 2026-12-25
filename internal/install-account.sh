@@ -1,9 +1,9 @@
 #!/bin/bash
-# Generate a global Script.js marker block, a Chrome-profile-only MV3 v2.0 Isolation Guard extension, and Enable / Disable-Restore-Defaults scripts.
+# Generate a global Script.js marker block, a Chrome-profile-only MV3 v2.0.1 Isolation Guard extension, and Enable / Disable-Restore-Defaults scripts.
 set -euo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
 if [ -f "$HERE/../GUIDE.md" ] || [ -f "$HERE/../Install-New-Account.command" ] || [ -d "$HERE/../accounts" ] || [ -f "$HERE/../setup.sh" ]; then
-  TOOLKIT_ROOT="$(cd "$HERE/.." && pwd)"
+  TOOLKIT_ROOT="$(cd "$HERE/.." && pwd -P)"
 elif [ -f "$HERE/internal/lib/toolkit.sh" ] || [ -f "$HERE/GUIDE.md" ] || [ -f "$HERE/Install-New-Account.command" ]; then
   TOOLKIT_ROOT="$HERE"
 else
@@ -22,20 +22,20 @@ usage() {
 Usage:
   ./setup.sh                                      # Recommended interactive terminal wizard
   Double-click Install-New-Account.command        # macOS native GUI dialogs
-  ./internal/install-account.sh --params ./examples/my-account.params
-  ./internal/install-account.sh --email 'work@example.com' --node 'Exact Node Name' --subscription 'Subscription Name' [--port 17801] [--overwrite]
-  ./internal/install-account.sh --profile-dir 'Profile 1' --node 'Exact Node Name' --subscription 'Subscription Name' [--port 17801] [--overwrite]
+  ./internal/install-account.sh --params ./examples/my-account.params [--dry-run]
+  ./internal/install-account.sh --email 'work@example.com' --node 'Exact Node Name' --subscription 'Subscription Name' [--port 17801] [--overwrite] [--dry-run]
+  ./internal/install-account.sh --profile-dir 'Profile 1' --node 'Exact Node Name' --subscription 'Subscription Name' [--port 17801] [--overwrite] [--dry-run]
 
-Required:
-  1. Target Chrome profile (--email signed-in Gmail, or --profile-dir directory name such as Default / Profile 1)
-  2. Exact node name in Clash Verge
-  3. Subscription name containing that node
-  4. Optional dedicated local port in 17801–17999 (leave blank to auto-assign)
+Options:
+  --dry-run             Preview resolved profile ID, port, subscription, and target files without modifying disk
+  --overwrite           Allow updating an existing binding for the same Chrome profile
+  --no-network-check    Skip external HTTPS exit-IP lookup during verification
 
 Leaves system proxy, TUN, global Merge.yaml, and all other Chrome profiles untouched.
 EOF
 }
 
+ORIG_ARGS=("$@")
 EMAIL=""
 PROFILE_DIR=""
 LEGACY_PROFILE=""
@@ -44,6 +44,7 @@ SUB=""
 PORT=""
 PARAMS=""
 OVERWRITE=0
+DRY_RUN=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -57,6 +58,8 @@ while [ $# -gt 0 ]; do
     --subscription|--sub) SUB="${2:-}"; shift 2 ;;
     --port) PORT="${2:-}"; shift 2 ;;
     --overwrite) OVERWRITE=1; shift ;;
+    --dry-run) DRY_RUN=1; TOOLKIT_DRY_RUN=1; export TOOLKIT_DRY_RUN; shift ;;
+    --no-network-check) TOOLKIT_NO_NETWORK_CHECK=1; export TOOLKIT_NO_NETWORK_CHECK; shift ;;
     --noninteractive) TOOLKIT_NONINTERACTIVE=1; export TOOLKIT_NONINTERACTIVE; shift ;;
     --skip-prompt) TOOLKIT_SKIP_PROMPT=1; export TOOLKIT_SKIP_PROMPT; shift ;;
     --test-mode) TOOLKIT_TEST_MODE=1; TOOLKIT_SKIP_PROMPT=1; TOOLKIT_NONINTERACTIVE=1; export TOOLKIT_TEST_MODE TOOLKIT_SKIP_PROMPT TOOLKIT_NONINTERACTIVE; shift ;;
@@ -71,6 +74,14 @@ while [ $# -gt 0 ]; do
       ;;
   esac
 done
+
+need_macos
+need_tools
+
+# Acquire exclusive process mutex if not already held by parent wrapper (and not pure dry-run)
+if [ "$DRY_RUN" != "1" ] && [ "${TOOLKIT_LOCK_WRAPPED:-}" != "1" ] && [ "${TOOLKIT_LOCK_HELD_ROOT:-}" != "$TOOLKIT_ROOT" ]; then
+  exec "$PYTHON" "$LIB/file_lock.py" --toolkit-root "$TOOLKIT_ROOT" -- "$0" "${ORIG_ARGS[@]}"
+fi
 
 load_params() {
   local file="$1"
@@ -99,9 +110,6 @@ load_params() {
 if [ -n "$PARAMS" ]; then
   load_params "$PARAMS"
 fi
-
-need_macos
-need_tools
 
 if [ "$OVERWRITE" = "1" ]; then
   TOOLKIT_OVERWRITE=1
@@ -178,9 +186,10 @@ fi
 if [ -z "$NODE" ]; then
   local_matches="$(mktemp)"
   resolve_subscription "$SUB" > "$local_matches" || true
-  mkdir -p "$TOOLKIT_ROOT/internal/node-lists"
+  mkdir -p "$TOOLKIT_ROOT/state/node-lists"
+  chmod 700 "$TOOLKIT_ROOT/state" "$TOOLKIT_ROOT/state/node-lists" 2>/dev/null || true
   safe_sub="$(echo "$SUB" | tr -c 'A-Za-z0-9._-' '_' 2>/dev/null || echo "$SUB" | tr '/ ' '__')"
-  names_file="$TOOLKIT_ROOT/internal/node-lists/${safe_sub}-nodes.txt"
+  names_file="$TOOLKIT_ROOT/state/node-lists/${safe_sub}-nodes.txt"
   : > "$names_file"
   list_err="$(mktemp)"
   node_count=0

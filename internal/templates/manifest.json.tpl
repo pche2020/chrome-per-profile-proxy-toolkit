@@ -1,8 +1,10 @@
 {
   "manifest_version": 3,
   "name": __EXT_NAME_JSON__,
-  "version": "2.0.0",
-  "description": "Per-Profile Proxy & IP Isolation Guard v2.0: dedicated local Clash listener, Fail-Closed kill-switch, WebRTC UDP leak protection, and startup default lock.",
+  "version": "2.0.1",
+  "minimum_chrome_version": "120",
+  "incognito": "not_allowed",
+  "description": "Per-Profile Proxy & IP Isolation Guard v2.0.1: dedicated local Clash listener, control-loss detection, Fail-Closed kill-switch, and WebRTC UDP shield.",
   "permissions": [
     "proxy",
     "privacy",
